@@ -154,6 +154,8 @@ column_width_ratio = 0.7
 # Keep each window's current width when it enters scrolling layout (default: true).
 # Widths outside the min/max column bounds are clamped.
 preserve_window_sizes = true
+# Restore the strip when another tile receives focus. Floating panels are exempt.
+exit_fullscreen_on_tile_focus = false
 # Fill the usable width when only one scrolling column remains, including stacks.
 # Its stored width returns when another column is added. Window constraints still apply.
 expand_single_column = false

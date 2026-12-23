@@ -2415,6 +2415,19 @@ impl LayoutEngine {
                             .handled;
                     }
                     self.workspaces.set_last_focused_window(space, ws_id, Some(wid));
+                    // Insertion can already have selected the new tile. Only act on
+                    // confirmed focus, even when selection itself did not change.
+                    if self.layout_settings.scrolling.exit_fullscreen_on_tile_focus
+                        && let LayoutSystemKind::Scrolling(system) =
+                            &mut self.workspaces[ws_id].layout_system
+                        && system.exit_fullscreen_for_focus(layout, wid)
+                    {
+                        self.native_layouts.remove(&ws_id);
+                        return EventResponse {
+                            changed: true,
+                            ..EventResponse::default()
+                        };
+                    }
                     return EventResponse {
                         changed: selection_changed
                             && (matches!(
@@ -5047,6 +5060,71 @@ mod tests {
             .focus_window,
             Some(bottom_win)
         );
+    }
+
+    #[test]
+    fn scrolling_fullscreen_follows_actual_tile_focus() {
+        for enabled in [false, true] {
+            let mut settings = LayoutSettings {
+                mode: LayoutMode::Scrolling,
+                ..LayoutSettings::default()
+            };
+            settings.scrolling.exit_fullscreen_on_tile_focus = enabled;
+            settings.scrolling.preserve_window_sizes = false;
+            settings.scrolling.column_width_ratio = 0.5;
+            let mut engine = LayoutEngine::new(&VirtualWorkspaceSettings::default(), &settings);
+            let mut store = WindowStore::default();
+            let space = SpaceId::new(1);
+            let screen = CGRect::new(CGPoint::default(), CGSize::new(1800., 1129.));
+            let gaps = crate::common::config::GapSettings::default();
+            let _ = engine.handle_event(&mut store, LayoutEvent::SpaceExposed(space, screen.size));
+            let first = WindowId::new(1, 1);
+            let full = WindowId::new(2, 1);
+            let new = WindowId::new(3, 1);
+            let panel = WindowId::new(4, 1);
+            for w in [first, full, new, panel] {
+                store.insert_window(w, live_window(screen.size));
+                if w == panel {
+                    engine.floating.add_floating(w);
+                }
+                let _ = engine.handle_event(
+                    &mut store,
+                    LayoutEvent::windows_observed(
+                        space,
+                        w.pid,
+                        vec![window_layout_info(w, screen.size)],
+                        None,
+                    ),
+                );
+                if w == full {
+                    let _ = engine.handle_event(&mut store, LayoutEvent::WindowFocused(space, w));
+                    let _ = engine.calculate_layout(space, screen, &gaps, Default::default());
+                    let _ = engine.handle_command(
+                        &mut store,
+                        Some(space),
+                        &[space],
+                        &[(space, screen)].into_iter().collect(),
+                        LayoutCommand::ToggleFullscreen,
+                    );
+                    let _ = engine.handle_event(&mut store, LayoutEvent::WindowFocused(space, w));
+                }
+            }
+            assert!(engine.active_workspace_for_space_has_fullscreen(space));
+            let _ = engine.handle_event(&mut store, LayoutEvent::WindowFocused(space, panel));
+            assert!(engine.active_workspace_for_space_has_fullscreen(space));
+            let response = engine.handle_event(&mut store, LayoutEvent::WindowFocused(space, new));
+            assert_eq!(engine.active_workspace_for_space_has_fullscreen(space), !enabled);
+            if enabled {
+                assert!(response.changed);
+                assert_eq!(engine.selected_window(space), Some(new));
+                let (_, frame) = engine
+                    .calculate_layout(space, screen, &gaps, Default::default())
+                    .into_iter()
+                    .find(|(w, _)| *w == new)
+                    .unwrap();
+                assert!(frame.origin.x >= screen.origin.x && frame.max().x <= screen.max().x);
+            }
+        }
     }
 
     #[test]
