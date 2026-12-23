@@ -2692,10 +2692,10 @@ mod tests {
     }
 
     #[test]
-    fn held_modifiers_match_repeated_arrows_and_clear_on_release_or_tap_reset() {
+    fn keyboard_modifiers_match_repeated_arrows_and_clear_on_release_or_tap_reset() {
         let (input, mut wm, _) = input();
         let config = Config::parse_validated(r#"
-            [settings.held_modifiers]
+            [settings.keyboard.modifiers]
             F18 = "Ctrl + Alt + Cmd"
             [keys]
             "Ctrl + Alt + Cmd + Right" = "reload_config"
@@ -2724,13 +2724,13 @@ mod tests {
         input.state.borrow_mut().reconcile_after_event_tap_reenabled(CGEventFlags::empty());
         assert!(key(124, true));
         assert!(Config::parse_validated(r#"
-            [settings.held_modifiers]
+            [settings.keyboard.modifiers]
             F18 = "Ctrl"
             [keys]
             "F18" = "reload_config"
         "#).is_err());
         for bad in ["A = 'Cmd'", "F18 = 'A'", "F18 = 'Cmd'\nf18 = 'Alt'"] {
-            let text = format!("[settings.held_modifiers]\n{bad}\n[keys]");
+            let text = format!("[settings.keyboard.modifiers]\n{bad}\n[keys]");
             assert!(Config::parse_validated(&text).is_err());
         }
     }

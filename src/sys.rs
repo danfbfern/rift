@@ -20,6 +20,7 @@ pub mod gesture;
 pub mod haptics;
 pub mod hotkey;
 pub mod installed_apps;
+pub(crate) mod keyboard;
 pub mod mach;
 pub mod observer;
 pub mod power;

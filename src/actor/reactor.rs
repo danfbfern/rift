@@ -383,6 +383,7 @@ pub enum WindowInvalidationSource {
 
 pub struct Reactor {
     pub config: Config,
+    keyboard: crate::sys::keyboard::Remapper,
     pub one_space: bool,
     pub(crate) binding_mode: String,
     apps: HashMap<pid_t, AppState>,
@@ -486,6 +487,7 @@ impl Reactor {
         };
         let reactor = Reactor {
             config: config.clone(),
+            keyboard: Default::default(),
             one_space,
             binding_mode: "default".into(),
             apps: HashMap::default(),
@@ -1025,6 +1027,7 @@ impl Reactor {
     }
 
     async fn run(mut reactor: Reactor, events: Receiver) {
+        reactor.keyboard.refresh(&reactor.config.settings.keyboard.remaps);
         let (animation_tx, animation_rx) = AnimationSender::channel();
         reactor.animation_tx = Some(animation_tx);
         let reactor = Rc::new(RefCell::new(reactor));
@@ -1517,6 +1520,7 @@ impl Reactor {
                 return Ok(());
             }
             Event::SystemWoke => {
+                self.keyboard.refresh(&self.config.settings.keyboard.remaps);
                 self.drag_manager.reset();
                 self.suppress_auto_workspace_switch_until_input = true;
                 self.workspace_switch_manager.clear_auto_rollback();
@@ -2429,7 +2433,12 @@ impl Reactor {
                     pins.map(|(id, display)| (id, display.to_owned())).collect()
                 };
                 let before = pins(&self.layout_manager.layout_engine);
+                let remaps_changed = self.config.settings.keyboard.remaps
+                    != new_cfg.settings.keyboard.remaps;
                 self.apply_config(changes, *new_cfg)?;
+                if remaps_changed {
+                    self.keyboard.refresh(&self.config.settings.keyboard.remaps);
+                }
                 let after = pins(&self.layout_manager.layout_engine);
                 if before != after {
                     let workspaces = self.layout_manager.layout_engine.workspaces();
@@ -2491,6 +2500,7 @@ impl Reactor {
                     return Ok(());
                 }
                 self.layout_manager.parking_occluders.clear();
+                self.keyboard.stop();
                 std::process::exit(0);
             }
             Event::Command(Command::Reactor(ReactorCommand::SaveLayout { path })) => {

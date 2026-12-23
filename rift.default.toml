@@ -2,10 +2,10 @@
 # Copy this file to ~/.config/rift/config.toml or $HOME~/.config/rift/config.toml
 
 [settings]
-# Optional spare keys (F13 through F20) to hold instead of physical modifiers.
-# These keys are reserved for Rift. Other apps receive no simulated modifiers.
-# Mapping a hardware key to F18 is a separate keyboard setting.
-# held_modifiers = { F18 = "Ctrl + Alt + Cmd" }
+# Physical remaps target the built-in keyboard or an exact product name.
+# Modifier chords on F13-F20 apply only to Rift shortcuts.
+# keyboard.remaps = [{ device = "built_in", from = "CapsLock", to = "F19" }]
+# keyboard.modifiers = { F19 = "Ctrl + Alt + Cmd" }
 
 # Animations
 # - animate: master switch for all window animations

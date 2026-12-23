@@ -708,14 +708,33 @@ pub type BindingModeSpecs = Vec<(String, Vec<(String, WmCommand)>)>;
 unsafe impl Send for Config {}
 unsafe impl Sync for Config {}
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyRemap {
+    pub device: String,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct KeyboardSettings {
+    pub modifiers: BTreeMap<String, String>,
+    pub remaps: Vec<KeyRemap>,
+}
+
+impl KeyboardSettings {
+    fn is_empty(&self) -> bool { self.modifiers.is_empty() && self.remaps.is_empty() }
+}
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ConfigSchema)]
 #[serde(deny_unknown_fields)]
 #[setting(group = "general")]
 pub struct Settings {
-    /// Treat a held spare function key as modifiers for Rift shortcuts only.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    /// Device-specific hardware remaps and Rift-only modifier shortcuts.
+    #[serde(default, skip_serializing_if = "KeyboardSettings::is_empty")]
     #[setting(ignore)]
-    pub held_modifiers: BTreeMap<String, String>,
+    pub keyboard: KeyboardSettings,
     #[serde(default)]
     /// Animate windows when their layout changes.
     #[setting(
@@ -1945,17 +1964,17 @@ impl Settings {
     pub(crate) fn held_bindings(&self) -> Result<Vec<(crate::sys::hotkey::KeyCode, Modifiers)>, String> {
         use crate::sys::hotkey::KeyCode;
         let mut bindings = Vec::new();
-        for (name, value) in &self.held_modifiers {
+        for (name, value) in &self.keyboard.modifiers {
             let key = match name.parse::<KeyCode>() {
                 Ok(key @ (KeyCode::F13 | KeyCode::F14 | KeyCode::F15 | KeyCode::F16
                     | KeyCode::F17 | KeyCode::F18 | KeyCode::F19 | KeyCode::F20)) => key,
-                _ => return Err(format!("held_modifiers: expected F13 through F20, got {name}")),
+                _ => return Err(format!("keyboard.modifiers: expected F13 through F20, got {name}")),
             };
             if bindings.iter().any(|(k, _)| *k == key) {
-                return Err(format!("held_modifiers: duplicate key {name}"));
+                return Err(format!("keyboard.modifiers: duplicate key {name}"));
             }
             let mods = modifiers_from_str(value)
-                .map_err(|e| format!("held_modifiers.{name}: {e}"))?;
+                .map_err(|e| format!("keyboard.modifiers.{name}: {e}"))?;
             // Use one concrete combination just like a physical chord.
             bindings.push((key, mods.expand_to_specific()[0]));
         }
@@ -1964,6 +1983,9 @@ impl Settings {
 
     pub fn validate(&self) -> Vec<String> {
         let mut issues = Vec::new();
+        if let Err(message) = crate::sys::keyboard::validate(&self.keyboard.remaps) {
+            issues.push(message);
+        }
         if let Err(message) = self.held_bindings() {
             issues.push(message);
         }
