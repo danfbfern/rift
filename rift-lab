@@ -1,0 +1,33 @@
+#!/bin/bash
+# Project-local commands. No install or changes to the running window manager.
+set -euo pipefail
+cd "$(dirname "$0")"
+case "${1:-help}" in
+    check) exec ./lab/probe.sh --check ;;
+    probe) exec ./lab/probe.sh "${2:?Specify a positive build number}" ;;
+    retention) exec ./lab/retention.sh ;;
+    test) exec cargo +stable test --locked --lib ;;
+    validate) exec cargo +stable run --locked --example lab_validate -- "${2:-$HOME/.config/rift/config.toml}" ;;
+    merge-check) exec git merge-tree --write-tree HEAD "${2:?Specify a fetched release tag}" ;;
+    prepare-pr)
+        [[ $# == 3 ]] || { echo 'Usage: ./rift-lab prepare-pr TOPIC COMMIT' >&2; exit 2; }
+        topic=$2
+        [[ $topic =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo 'Use lowercase letters, digits and hyphens.' >&2; exit 2; }
+        commit=$(git rev-parse --verify --end-of-options "$3^{commit}")
+        git merge-base --is-ancestor "$commit" lab || { echo 'Choose a commit on lab.' >&2; exit 2; }
+        git fetch upstream main
+        base=$(git rev-parse upstream/main)
+        if git merge-base --is-ancestor "$commit" "$base"; then
+            echo 'Already in upstream main.' >&2
+            exit 2
+        fi
+        dir="../rift-pr-$topic"
+        git worktree add -b "pr/$topic" "$dir" "$base"
+        git -C "$dir" cherry-pick "$commit"
+        git -C "$dir" diff --check "$base" HEAD
+        git -C "$dir" diff --stat "$base" HEAD
+        echo "Review and test in $dir before pushing."
+        ;;
+    help|-h|--help) echo 'Usage: ./rift-lab {check|probe NUMBER|retention|test|validate [FILE]|merge-check TAG|prepare-pr TOPIC COMMIT}' ;;
+    *) echo 'Unknown command. Run ./rift-lab help.' >&2; exit 2 ;;
+esac

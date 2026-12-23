@@ -110,6 +110,15 @@ fn spawn_supervised<F: Future<Output = ()> + 'static>(
 }
 
 fn main() {
+    // A Lab probe must exit before config, IPC, input hooks or window management.
+    if let Some(revision) = option_env!("RIFT_LAB_PROBE") {
+        let trusted = rift_wm::sys::accessibility::ax_is_trusted();
+        println!("probe={revision} accessibility={trusted}");
+        // Allow Launch Services to finish registering this short-lived process.
+        std::thread::sleep(std::time::Duration::from_millis(750));
+        return;
+    }
+
     let entry = rift_wm::ui::settings::timing::start();
     let opt = Cli::parse();
 
