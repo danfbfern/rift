@@ -2966,6 +2966,17 @@ impl LayoutEngine {
             | LayoutCommand::SnapStrip
             | LayoutCommand::SwitchPresetColumnWidth { .. }
             | LayoutCommand::CenterSelection => {
+                if let LayoutCommand::SwitchPresetColumnWidth { backwards } = command
+                    && let LayoutSystemKind::Traditional(system) =
+                        &mut self.workspaces[workspace_id].layout_system
+                {
+                    return EventResponse {
+                        changed: !is_floating && system.preset_pair(
+                            layout, &self.layout_settings.scrolling.preset_column_widths, backwards,
+                        ),
+                        ..EventResponse::default()
+                    };
+                }
                 let LayoutSystemKind::Scrolling(system) =
                     &mut self.workspaces[workspace_id].layout_system
                 else {

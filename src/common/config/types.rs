@@ -2001,6 +2001,12 @@ impl LayoutSettings {
 }
 
 impl ScrollingLayoutSettings {
+    pub(crate) fn adaptive_rule(&self, width: f64) -> Option<ScrollingWidthRule> {
+        self.adaptive_widths.iter().copied()
+            .filter(|rule| rule.columns > 0 && width >= f64::from(rule.min_display_width))
+            .max_by_key(|rule| rule.min_display_width)
+    }
+
     pub fn widths_for_display(&self, display_uuid: Option<&str>) -> (f64, f64, f64) {
         let override_ = display_uuid.and_then(|uuid| self.per_display.get(uuid));
         (

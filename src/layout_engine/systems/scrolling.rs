@@ -379,6 +379,32 @@ fn translate_frame(
     frame
 }
 
+#[derive(Clone, Copy)]
+enum WidthRequest {
+    Delta(f64),
+    Preset(f64),
+}
+
+// Preserve sibling proportions, removing constrained siblings from the
+// calculation before redistributing the remainder.
+fn distribute_remaining(widths: &mut [f64], selected: usize, min: f64, max: f64) {
+    let mut remaining = 1.0 - widths[selected];
+    let mut peers: Vec<_> = (0..widths.len()).filter(|&i| i != selected).collect();
+    while !peers.is_empty() {
+        let scale = remaining / peers.iter().map(|&i| widths[i]).sum::<f64>();
+        if let Some(pos) = peers.iter().position(|&i| !(min..=max).contains(&(widths[i] * scale))) {
+            let i = peers.swap_remove(pos);
+            widths[i] = (widths[i] * scale).clamp(min, max);
+            remaining -= widths[i];
+        } else {
+            for i in peers {
+                widths[i] *= scale;
+            }
+            break;
+        }
+    }
+}
+
 fn proportional_width(view: f64, gap: f64, ratio: f64) -> f64 {
     ((view + gap) * ratio - gap).max(1.0)
 }
@@ -444,9 +470,7 @@ impl Geometry {
                 .filter(|c| c.windows().any(|w| !inactive.contains(w)))
                 .count()
         };
-        let rule = settings.adaptive_widths.iter()
-            .filter(|rule| screen.size.width >= f64::from(rule.min_display_width))
-            .max_by_key(|rule| rule.min_display_width);
+        let rule = settings.adaptive_rule(screen.size.width);
         let adaptive_ratio = rule.map(|rule| {
             if active_columns > rule.columns {
                 (1.0 - rule.overflow_preview) / rule.columns.max(1) as f64
@@ -1292,6 +1316,70 @@ impl LayoutState {
     /// All topology/sizing edits use this transaction. With screen_x = world_x -
     /// camera, the camera changes by NEW world_x - OLD world_x. Rebase the free
     /// gesture as well, without losing its recent velocity samples.
+    // Apply the entire split in one mutation so focus never visits siblings.
+    fn resize_adaptive(
+        &mut self,
+        settings: &ScrollingLayoutSettings,
+        inactive: &HashSet<WindowId>,
+        selected: usize,
+        request: WidthRequest,
+    ) -> bool {
+        let Some(g) = &self.geometry else { return false };
+        let Some(rule) = settings.adaptive_rule(g.screen.size.width) else { return false };
+        if g.columns.len() < 2 || !self.arrangement.fullscreen.is_empty() {
+            return false;
+        }
+        let mut widths = Vec::with_capacity(g.columns.len());
+        let mut indices = Vec::with_capacity(g.columns.len());
+        for (index, column) in self.arrangement.columns.iter().enumerate() {
+            if let Some(c) = g.column(column.id) {
+                indices.push(index);
+                widths.push(width_ratio(g.tiling.size.width, g.gaps.inner.horizontal, c.width));
+            }
+        }
+        let Some(i) = indices.iter().position(|&index| index == selected) else { return false };
+        let min = clamp_ratio(0.0, settings);
+        let max = clamp_ratio(1.0, settings);
+        let target = match request {
+            WidthRequest::Delta(delta) => (widths[i] + delta).clamp(min, max),
+            WidthRequest::Preset(ratio) => ratio.clamp(min, max),
+        };
+        if widths.len() <= rule.columns {
+            let peers = (widths.len() - 1) as f64;
+            let low = min.max(1.0 - peers * max);
+            let high = max.min(1.0 - peers * min);
+            if low <= high {
+                match request {
+                    WidthRequest::Preset(_) => {
+                        // Allow a large preset to scroll when peers reach their minimum.
+                        widths.fill(((1.0 - target) / peers).clamp(min, max));
+                        widths[i] = target;
+                    }
+                    WidthRequest::Delta(_) => {
+                        // Fine adjustments can shrink a deliberately oversized preset.
+                        widths[i] = target.clamp(low, if widths[i] > high { max } else { high });
+                        distribute_remaining(&mut widths, i, min, max);
+                    }
+                }
+            } else {
+                widths[i] = target;
+            }
+        } else {
+            // Overflowing strips have independent columns.
+            widths[i] = target;
+        }
+        let fits = widths.len() <= rule.columns;
+        self.mutate(settings, inactive, |state| {
+            for (index, ratio) in indices.into_iter().zip(widths) {
+                if index == selected || fits {
+                    state.arrangement.columns[index].width = ColumnWidth::Proportion(ratio);
+                }
+            }
+        });
+        self.reveal(settings);
+        true
+    }
+
     fn mutate<R>(
         &mut self,
         settings: &ScrollingLayoutSettings,
@@ -1877,17 +1965,23 @@ impl ScrollingLayoutSystem {
                     clamp_ratio(ratio, &self.settings),
                 )
             };
-            // One logical pixel of allowance, separate from semantic ratio matching.
+            // Avoid a tiny preset change when the only difference is the overflow preview.
+            let tolerance = self.settings.adaptive_rule(g.screen.size.width)
+                .filter(|rule| g.columns.len() > rule.columns)
+                .map_or(1.0, |rule| 1.0 + g.tiling.size.width * rule.overflow_preview / rule.columns as f64);
             if backwards {
                 presets
                     .clone()
                     .rev()
-                    .find(|&r| resolved(r) + 1.0 < column.width)
+                    .find(|&r| resolved(r) + tolerance < column.width)
                     .unwrap_or_else(|| presets.clone().next_back().unwrap())
             } else {
-                presets.clone().find(|&r| column.width + 1.0 < resolved(r)).unwrap_or(first)
+                presets.clone().find(|&r| column.width + tolerance < resolved(r)).unwrap_or(first)
             }
         };
+        if state.width_basis.is_some() {
+            return state.resize_adaptive(&self.settings, &self.inactive, col, WidthRequest::Preset(target));
+        }
         if matches!(state.arrangement.columns[col].width, ColumnWidth::Proportion(r) if r == target)
         {
             return false;
@@ -2302,6 +2396,19 @@ impl LayoutSystem for ScrollingLayoutSystem {
                 self.parent_of_selection_is_stacked(layout)
                     && self.move_selection(layout, Direction::Right),
             ),
+            LayoutEdit::Rebalance => {
+                let Some(state) = self.layouts.get_mut(layout) else { return EditResult::Unchanged };
+                if !state.arrangement.fullscreen.is_empty() {
+                    return EditResult::Unchanged;
+                }
+                state.mutate(&self.settings, &self.inactive, |state| {
+                    for column in &mut state.arrangement.columns {
+                        column.width = ColumnWidth::Default;
+                    }
+                });
+                state.reveal(&self.settings);
+                EditResult::Changed
+            }
             LayoutEdit::Resize { amount, orientation } => {
                 if !amount.is_finite() {
                     return EditResult::Unchanged;
@@ -2314,6 +2421,11 @@ impl LayoutSystem for ScrollingLayoutSystem {
                 let vertical = orientation == ResizeOrientation::Vertical
                     || (orientation == ResizeOrientation::Smart
                         && state.arrangement.columns[col].rows.len() > 1);
+                if !vertical && state.width_basis.is_some() {
+                    return EditResult::from(state.resize_adaptive(
+                        &self.settings, &self.inactive, col, WidthRequest::Delta(amount),
+                    ));
+                }
                 state.mutate(&self.settings, &self.inactive, |state| {
                     let column = &mut state.arrangement.columns[col];
                     if vertical {
@@ -2716,6 +2828,90 @@ pub(crate) mod tests {
                     .changed()
             );
         }
+    }
+
+    fn resize_fixture(count: u32, width: f64) -> Fixture {
+        let mut f = adaptive(count);
+        f.screen.size.width = width;
+        let mut settings = f.system.settings.clone();
+        settings.min_column_width_ratio = 0.25;
+        settings.preset_column_widths = vec![0.25, 0.5, 0.75];
+        f.system.update_settings(&settings);
+        f.prepare();
+        f
+    }
+
+    fn adjust(f: &mut Fixture, amount: f64) {
+        f.system.edit(f.layout, LayoutEdit::Resize {
+            amount,
+            orientation: ResizeOrientation::Horizontal,
+        }).discard();
+    }
+
+    #[test]
+    fn adaptive_pair_resizes_both_columns_and_restores_focus() {
+        let mut f = resize_fixture(2, 1000.);
+        f.select(2);
+        adjust(&mut f, -0.05);
+        assert_eq!(f.frame(1).size.width, 550.);
+        assert_eq!(f.frame(2).size.width, 450.);
+        adjust(&mut f, 0.05);
+        for expected in [750., 250., 500., 750.] {
+            assert!(f.system.switch_preset_column_width(f.layout, false));
+            assert_eq!(f.frame(2).size.width, expected);
+            assert_eq!(f.frame(1).size.width, 1000. - expected);
+        }
+        f.system.edit(f.layout, LayoutEdit::Rebalance).discard();
+        assert_eq!(f.frame(2).size.width, 500.);
+        assert_eq!(f.selected(), Some(wid(2)));
+    }
+
+    #[test]
+    fn adaptive_trio_allows_oversized_presets_and_resets_the_strip() {
+        let mut f = resize_fixture(3, 3000.);
+        f.select(2);
+        for expected in [1500., 2250., 750.] {
+            assert!(f.system.switch_preset_column_width(f.layout, false));
+            assert_eq!(f.frame(2).size.width, expected);
+            assert_eq!(f.frame(1).size.width, ((3000. - expected) / 2.).max(750.));
+        }
+        assert!(f.system.switch_preset_column_width(f.layout, true));
+        adjust(&mut f, -0.05);
+        assert_eq!(f.frame(2).size.width, 2100.);
+        f.system.edit(f.layout, LayoutEdit::Rebalance).discard();
+        f.system.finish_viewport(f.layout);
+        assert_eq!(f.frame(1).min().x, 0.);
+        for (_, frame) in f.frames() {
+            assert_eq!(frame.size.width, 1000.);
+        }
+    }
+
+    #[test]
+    fn adaptive_overflow_skips_preview_step_and_balance_restores_it() {
+        let mut f = resize_fixture(3, 1000.);
+        assert!(f.system.switch_preset_column_width(f.layout, false));
+        assert_eq!(f.frame(1).size.width, 750.);
+        assert_eq!(f.frame(2).size.width, 490.);
+        f.system.edit(f.layout, LayoutEdit::Rebalance).discard();
+        assert_eq!(f.frame(1).size.width, 490.);
+        f.drop(3, 2, WindowDropAction::Stack);
+        f.select(2);
+        adjust(&mut f, 0.05);
+        assert_eq!(f.frame(2).size.width, 550.);
+        assert_eq!(f.frame(3).size.width, 550.);
+        assert_eq!(f.frame(1).size.width, 450.);
+    }
+
+    #[test]
+    fn adaptive_resize_respects_inactive_columns_and_minimums() {
+        let mut f = resize_fixture(3, 1000.);
+        assert!(f.system.set_window_participation(wid(2), false));
+        f.prepare();
+        adjust(&mut f, 0.8);
+        assert_eq!(f.frame(1).size.width, 750.);
+        assert_eq!(f.frame(3).size.width, 250.);
+        assert!(f.system.set_window_participation(wid(2), true));
+        assert_eq!(f.frame(1).size.width, 490.);
     }
 
     fn adaptive(count: u32) -> Fixture {

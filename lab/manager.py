@@ -180,13 +180,13 @@ def choose(old):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("build", "version", "switch", "benchmark", "benchmark-focus"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("build", "version", "switch", "benchmark", "benchmark-resize", "benchmark-focus"):
         raise RuntimeError("Run ./rift-lab help")
     action = sys.argv[1]
     if action == "switch" and len(sys.argv) > 2:
         if len(sys.argv) != 3 or sys.argv[2] not in APPS:
             raise RuntimeError("Usage: rift-lab switch [lab|brew]")
-    elif action != "benchmark" and len(sys.argv) != 2:
+    elif action not in ("benchmark", "benchmark-resize") and len(sys.argv) != 2:
         raise RuntimeError("Unexpected arguments")
     if not shutil.which("rift-cli"):
         raise RuntimeError("rift-cli is required on PATH")
@@ -220,6 +220,12 @@ def main():
                 raise RuntimeError("Start Lab before testing focus")
             from focus_benchmark import measure
             measure(5)
+            return
+        if action == "benchmark-resize":
+            if not old or not ready(old):
+                raise RuntimeError("Start a manager first")
+            from resize_benchmark import run
+            run(old, sys.argv[2:])
             return
         if action == "benchmark":
             if not old or not ready(old):

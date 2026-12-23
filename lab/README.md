@@ -2,6 +2,10 @@
 
 Homebrew Rift is the fallback for the signed Lab manager. Both use the same local config, companion and layout snapshot. Use compatible versions and settings. The original permission experiment remains a separate probe-only build.
 
+## Benchmark history
+
+See [benchmark results and reproduction steps](BENCHMARKS.md). Preserve the stock and companion baselines. Append results after each migration and review final geometry alongside timings.
+
 ## Switching managers
 
 Run these commands from the checkout. Use macOS with Python 3.9+, Xcode command line tools, Rust stable, and the Homebrew CLI on PATH. Set `RIFT_LAB_IDENTITY` to an Apple Development identity for builds. Set `RIFT_BREW_APP` if the official app is outside `~/Applications/Rift.app`. Optional machine-specific exports can go in the ignored `target/local.sh`.
@@ -13,6 +17,7 @@ Run these commands from the checkout. Use macOS with Python 3.9+, Xcode command 
 | `rift-lab switch lab` | Select Lab directly, including from scripts |
 | `rift-lab switch brew` | Select Homebrew directly |
 | `rift-lab build` | Build and sign the optimized manager in ~/Applications and check its Accessibility grant |
+| `rift-lab benchmark-resize native` | Measure resizing on empty Scrolling workspaces M and 3 |
 | `rift-lab benchmark-focus` | Measure native arrow focus with temporary windows on M |
 | `./rift-lab benchmark --pairs 5 --workspace M` | Measure the current manager with riftx |
 
@@ -133,9 +138,9 @@ The permission test uses the app in the selected Cargo target directory under la
 ## Priorities and evidence
 
 1. Compare stock v0.9.2 and v0.9.4 before adding fixes. Measure first reveal of hidden workspaces after display changes. Calculate final geometry before presentation.
-2. Adapt scrolling column widths per display. Preserve manual widths, groups, focus and a 2% overflow preview.
+2. Implemented in 4edf2d9. Adapt scrolling column widths per display. Preserve manual widths, groups, focus and a 2% overflow preview.
 3. Add opt-in accordion with immediate neighbours visible, including edge focus, fixed-size windows and both orientations.
-4. Batch resizing and balancing in one layout update.
+4. Implemented in fc480b7 and 3224cb9. Batch resizing and balancing in one layout update.
 5. Explore accordion inside scrolling columns.
 6. Test fullscreen focus behaviour.
 7. Keep menu bar exceptions narrow. Gitify is the known case.

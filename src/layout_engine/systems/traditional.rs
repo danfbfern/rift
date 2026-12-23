@@ -413,6 +413,42 @@ impl LayoutSystem for TraditionalLayoutSystem {
 }
 
 impl TraditionalLayoutSystem {
+    pub(in crate::layout_engine) fn preset_pair(
+        &mut self,
+        layout: LayoutId,
+        presets: &[f64],
+        backwards: bool,
+    ) -> bool {
+        let root = self.tiles.root(layout);
+        let map = self.tiles.map();
+        let selection = self.tiles.selection(layout);
+        if map.kind(root) != LayoutKind::Horizontal || self.tiles.has_any_fullscreen_node(layout) {
+            return false;
+        }
+        let children: Vec<_> = root.children(map).collect();
+        if children.len() != 2 || !children.contains(&selection)
+            || children.iter().any(|&node| {
+                self.tiles.window_at(node).is_none_or(|w| !self.window_participates(w))
+            })
+        {
+            return false;
+        }
+        let total: f32 = children.iter().map(|&node| map[node].layout.size).sum();
+        if total <= 0.0 { return false; }
+        let current = f64::from(map[selection].layout.size / total);
+        let valid = presets.iter().copied().filter(|&p| p > 0.0 && p < 1.0);
+        let target = if backwards {
+            valid.clone().rev().find(|&p| p < current - 1e-5).or_else(|| valid.last())
+        } else {
+            valid.clone().find(|&p| p > current + 1e-5).or_else(|| valid.into_iter().next())
+        };
+        let Some(target) = target else { return false };
+        self.edit(layout, LayoutEdit::Resize {
+            amount: target - current,
+            orientation: crate::layout_engine::ResizeOrientation::Horizontal,
+        }).changed()
+    }
+
     fn add_window_after_selection(&mut self, layout: LayoutId, wid: WindowId) {
         if self.window_insertion_point == WindowInsertionPoint::EndOfTree {
             let root = self.tiles.root(layout);
@@ -739,6 +775,24 @@ mod tests {
     use crate::layout_engine::{Direction, LayoutKind};
 
     fn w(idx: u32) -> WindowId { WindowId::new(1, idx) }
+
+    #[test]
+    fn presets_apply_only_to_horizontal_pairs() {
+        let mut system = TraditionalLayoutSystem::new(WindowInsertionPoint::NextToSelection, false);
+        let layout = system.create_layout();
+        let presets = [0.25, 0.5, 0.75];
+        system.update(WindowChange::Add(layout, w(1), None));
+        assert!(!system.preset_pair(layout, &presets, false));
+        system.update(WindowChange::Add(layout, w(2), None));
+        assert!(system.preset_pair(layout, &presets, false));
+        let selected = system.tiles.selection(layout);
+        let map = system.tiles.map();
+        let total: f32 = system.tiles.root(layout).children(map).map(|n| map[n].layout.size).sum();
+        assert_eq!(map[selected].layout.size / total, 0.75);
+        assert!(system.preset_pair(layout, &presets, true));
+        system.update(WindowChange::Add(layout, w(3), None));
+        assert!(!system.preset_pair(layout, &presets, false));
+    }
 
     #[test]
     fn splitting_a_narrow_tile_preserves_the_other_tiles_width() {

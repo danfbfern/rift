@@ -64,10 +64,15 @@ def measure(manager, args):
     parser = argparse.ArgumentParser()
     parser.add_argument('--workspace', default='M')
     parser.add_argument('--pairs', type=int, default=5, choices=range(1, 51))
+    parser.add_argument('--stock', action='store_true', help='Move directly with rift-cli on a clean stock session')
     opts = parser.parse_args(args)
-    helper = shutil.which('riftx')
+    if opts.stock and manager != 'brew':
+        raise RuntimeError('Use --stock only on Homebrew with companion startup disabled')
+    helper = shutil.which('rift-cli' if opts.stock else 'riftx')
     if not helper:
-        raise RuntimeError('This transfer benchmark requires riftx on PATH')
+        raise RuntimeError('Missing transfer command on PATH')
+    if opts.stock and cli('execute','config','get')['settings']['layout']['scrolling'].get('per_display'):
+        raise RuntimeError('Stock session has per-display overrides')
     binary = Path('target/MacColumn')
     binary.parent.mkdir(exist_ok=True)
     src = Path('lab/Column.swift')
@@ -77,6 +82,12 @@ def measure(manager, args):
                if s['is_active_space']}
     if len(screens) != 2 or len(set(screens.values())) != 2:
         raise RuntimeError('Requires two active displays of different widths')
+    def move(source):
+        if opts.stock:
+            target = next(uuid for uuid in screens if uuid != source)
+            return [helper, 'execute', 'display', 'move-workspace', '--uuid', target]
+        return [helper, 'move']
+
     start = workspaces()
     original = next((w for w in start if w['name'] == opts.workspace), None)
     if not original or original['windows'] or original['layout_mode'] != 'scrolling':
@@ -114,7 +125,7 @@ def measure(manager, args):
                 raise RuntimeError('Missing initial frame or middle focus')
             changed, samples, missed, crossed = 0, 0, 0, False
             t = time.monotonic()
-            with sp.Popen([helper, 'move']) as proc:
+            with sp.Popen(move(before['display_uuid']), stdout=sp.DEVNULL) as proc:
                 while time.monotonic()-t < .65 or proc.poll() is None:
                     current = frames(ids)
                     if current:
@@ -133,12 +144,13 @@ def measure(manager, args):
             row = dict(manager=manager, width=screens[target], last_change_ms=changed,
                        overlap=crossed, final_overlap=overlap(last), samples=samples, missed=missed,
                        focus=any(x['is_focused'] and x['id']==middle for x in after['windows']))
+            row['widths'] = [rect[2] for rect in last]
             results.append(row)
             print(json.dumps(row), flush=True)
     finally:
         try:
             if check()['display_uuid'] != original['display_uuid']:
-                sp.run([helper, 'move'], check=True)
+                sp.run(move(check()['display_uuid']), check=True, stdout=sp.DEVNULL)
         finally:
             for p in children:
                 p.terminate()
