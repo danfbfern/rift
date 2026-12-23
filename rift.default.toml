@@ -102,6 +102,11 @@ window_insertion_point = "next_to_selection"
 
 # Exit fullscreen when directional focus moves to another window.
 exit_fullscreen_on_move_focus = false
+# Append managed floating windows to horizontal move_focus within the workspace.
+# Up/down and next_window/prev_window keep their existing behaviour.
+focus_include_floating = false
+# When the list includes panels, wrap from the last panel to the first tile and back.
+focus_wrap = false
 
 # these settings only apply when layout mode == "traditional"
 [settings.layout.traditional]

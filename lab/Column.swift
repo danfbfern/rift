@@ -1,7 +1,9 @@
 import AppKit
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
-let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 660, height: 480),styleMask: [.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
+var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
+if !CommandLine.arguments.contains("--fixed") { style.insert(.resizable) }
+let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 660, height: 480),styleMask: style,backing:.buffered,defer:false)
 window.title = "Rift • Test column \(CommandLine.arguments.last!)"
 window.isReleasedWhenClosed = false
 window.center()

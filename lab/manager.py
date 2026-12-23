@@ -180,7 +180,7 @@ def choose(old):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("build", "version", "switch", "benchmark"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("build", "version", "switch", "benchmark", "benchmark-focus"):
         raise RuntimeError("Run ./rift-lab help")
     action = sys.argv[1]
     if action == "switch" and len(sys.argv) > 2:
@@ -215,6 +215,12 @@ def main():
             preflight("lab")
             print("Signed Lab manager has Accessibility access")
             return
+        if action == "benchmark-focus":
+            if old != "lab" or not ready(old):
+                raise RuntimeError("Start Lab before testing focus")
+            from focus_benchmark import measure
+            measure(5)
+            return
         if action == "benchmark":
             if not old or not ready(old):
                 raise RuntimeError("Start a manager first")
@@ -228,6 +234,10 @@ def main():
             raise RuntimeError("Cannot verify requested manager")
         if old != target:
             print(describe(target))
+        if target == "lab" and os.getenv("RIFT_LAB_NATIVE_FOCUS") == "1":
+            from focus import configure
+            configure(True)
+            print("Native arrow focus enabled")
 
 
 

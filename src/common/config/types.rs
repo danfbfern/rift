@@ -1523,6 +1523,18 @@ pub struct LayoutSettings {
     #[serde(default)]
     #[setting(ignore)]
     pub exit_fullscreen_on_move_focus: bool,
+    /// Include managed floating windows after the rightmost tile in horizontal focus.
+    #[serde(default)]
+    #[setting(ignore)]
+    pub focus_include_floating: bool,
+    /// Wrap horizontal focus when floating windows are included and present.
+    #[serde(default)]
+    #[setting(ignore)]
+    pub focus_wrap: bool,
+    /// Keep directional focus on the fullscreen scrolling window.
+    #[serde(default)]
+    #[setting(ignore)]
+    pub focus_lock_fullscreen: bool,
     /// Traditional layout configuration
     #[serde(default)]
     #[setting(ignore)]

@@ -1131,6 +1131,14 @@ impl LayoutEngine {
         is_floating: bool,
     ) -> EventResponse {
         let (space, ws_id, layout) = current;
+        let system = &self.workspaces[ws_id].layout_system;
+        if self.layout_settings.focus_lock_fullscreen
+            && !self.layout_settings.exit_fullscreen_on_move_focus
+            && matches!(system, LayoutSystemKind::Scrolling(_))
+            && system.has_any_fullscreen_node(layout)
+        {
+            return EventResponse::default();
+        }
         let previous = if is_floating {
             self.focused_window
         } else {
@@ -1182,8 +1190,48 @@ impl LayoutEngine {
                 )
             };
 
+        let include_panels = self.layout_settings.focus_include_floating
+            && matches!(direction, Direction::Left | Direction::Right);
+        let wrap = self.layout_settings.focus_wrap;
         if is_floating {
-            let windows = self.active_floating_windows_in_workspace(window_store, space);
+            let mut windows = self.active_floating_windows_in_workspace(window_store, space);
+            if include_panels {
+                // Floating windows are grouped by app in a hash map. Use stable order
+                // independent of z-order, which changes with each focus command.
+                windows.sort_unstable();
+                let Some(i) = windows.iter().position(|&w| Some(w) == previous) else {
+                    return EventResponse::default();
+                };
+                let right = direction == Direction::Right;
+                let next = if right { Some(i + 1) } else { i.checked_sub(1) };
+                if let Some(&panel) = next.and_then(|j| windows.get(j)) {
+                    return commit(self, window_store, current, panel, Vec::new());
+                }
+                if right && !wrap {
+                    return EventResponse::default();
+                }
+                let tiles = visible(self, window_store, current);
+                let target = if right {
+                    tiles.first().copied().or_else(|| windows.first().copied())
+                } else {
+                    // Preserve the selected row when returning to a joined column.
+                    let system = &self.workspaces[ws_id].layout_system;
+                    system
+                        .selected_window(layout)
+                        .filter(|w| {
+                            tiles.contains(w)
+                                && system.window_in_direction(layout, Direction::Right).is_none()
+                        })
+                        .or_else(|| tiles.last().copied())
+                        .or_else(|| windows.last().copied().filter(|_| wrap))
+                };
+                return match target {
+                    Some(w) if Some(w) != previous => {
+                        commit(self, window_store, current, w, Vec::new())
+                    }
+                    _ => EventResponse::default(),
+                };
+            }
             if matches!(direction, Direction::Left | Direction::Right)
                 && windows.len() > 1
                 && let Some(index) = windows.iter().position(|&w| Some(w) == previous)
@@ -1230,6 +1278,24 @@ impl LayoutEngine {
         }
         if let Some(window) = previous {
             self.workspaces[ws_id].layout_system.focus(layout, Focus::Select(window));
+        }
+        // Preserve the layout's own directional choices and stack boundaries.
+        // Only consult panels after exhausting the tiled neighbours.
+        if include_panels && !stack_boundary {
+            let panels = self.active_floating_windows_in_workspace(window_store, space);
+            if !panels.is_empty() {
+                let target = if direction == Direction::Right {
+                    panels.into_iter().min()
+                } else if wrap {
+                    panels.into_iter().max()
+                } else {
+                    None
+                };
+                return match target {
+                    Some(w) => commit(self, window_store, current, w, Vec::new()),
+                    None => EventResponse::default(),
+                };
+            }
         }
         if stack_boundary
             || (matches!(direction, Direction::Left | Direction::Right)
@@ -4743,6 +4809,138 @@ mod tests {
         // Leaving the layout for good still isn't the window's end.
         let _ = engine.handle_event(&mut window_store, LayoutEvent::WindowRemoved(fixed));
         assert!(engine.window_layout_constraints.windows.contains_key(&fixed));
+    }
+
+    #[test]
+    fn horizontal_focus_includes_workspace_panels_at_the_right_edge() {
+        use Direction::{Left, Right};
+        let settings = LayoutSettings {
+            mode: LayoutMode::Scrolling,
+            focus_include_floating: true,
+            ..Default::default()
+        };
+        let mut engine = LayoutEngine::new(&VirtualWorkspaceSettings::default(), &settings);
+        let mut store = WindowStore::default();
+        let space = SpaceId::new(1);
+        let size = CGSize::new(1000., 800.);
+        let frames = HashMap::from_iter([(space, CGRect::new(CGPoint::ZERO, size))]);
+        let _ = engine.handle_event(&mut store, LayoutEvent::SpaceExposed(space, size));
+        let ws = engine.workspaces().active_workspace(space).unwrap();
+        let [a, b, p, q] = [1, 2, 3, 4].map(|i| WindowId::new(1, i));
+        for w in [a, b, q, p] {
+            store.insert_window(w, live_window(size));
+            store.assign_window_to_workspace(w, ws);
+            let _ = engine.handle_event(&mut store, LayoutEvent::WindowAdded(space, w));
+            let _ = engine.handle_event(&mut store, LayoutEvent::WindowFocused(space, w));
+            if w == q || w == p {
+                let _ = engine.handle_command(
+                    &mut store,
+                    Some(space),
+                    &[space],
+                    &frames,
+                    LayoutCommand::ToggleWindowFloating,
+                );
+            }
+        }
+        let _ = engine.handle_event(&mut store, LayoutEvent::WindowFocused(space, a));
+        let mut step = |engine: &mut LayoutEngine, direction| {
+            engine
+                .handle_command(
+                    &mut store,
+                    Some(space),
+                    &[space],
+                    &frames,
+                    LayoutCommand::MoveFocus(direction),
+                )
+                .focus_window
+        };
+        for (direction, expected) in [
+            (Left, None),
+            (Right, Some(b)),
+            (Right, Some(p)),
+            (Right, Some(q)),
+            (Right, None),
+            (Left, Some(p)),
+            (Left, Some(b)),
+            (Left, Some(a)),
+        ] {
+            assert_eq!(step(&mut engine, direction), expected);
+        }
+        engine.layout_settings.focus_wrap = true;
+        assert_eq!(step(&mut engine, Left), Some(q));
+        assert_eq!(step(&mut engine, Right), Some(a));
+        engine.layout_settings.focus_include_floating = false;
+        assert_eq!(step(&mut engine, Right), Some(b));
+        assert_eq!(step(&mut engine, Right), None);
+
+        engine.layout_settings.focus_lock_fullscreen = true;
+        let _ = engine.handle_command(
+            &mut store,
+            Some(space),
+            &[space],
+            &frames,
+            LayoutCommand::ToggleFullscreen,
+        );
+        let response = engine.handle_command(
+            &mut store,
+            Some(space),
+            &[space],
+            &frames,
+            LayoutCommand::MoveFocus(Left),
+        );
+        assert_eq!(response.focus_window, None);
+        assert_eq!(engine.focused_window(), Some(b));
+    }
+
+    #[test]
+    fn floating_only_horizontal_focus_respects_edges_and_legacy_default() {
+        let mut engine =
+            LayoutEngine::new(&VirtualWorkspaceSettings::default(), &LayoutSettings::default());
+        let mut store = WindowStore::default();
+        let space = SpaceId::new(1);
+        let size = CGSize::new(1000., 800.);
+        let frames = HashMap::from_iter([(space, CGRect::new(CGPoint::ZERO, size))]);
+        let _ = engine.handle_event(&mut store, LayoutEvent::SpaceExposed(space, size));
+        let ws = engine.workspaces().active_workspace(space).unwrap();
+        let [a, b] = [1, 2].map(|i| WindowId::new(1, i));
+        let step = |engine: &mut LayoutEngine, store: &mut WindowStore, direction| {
+            engine
+                .handle_command(
+                    store,
+                    Some(space),
+                    &[space],
+                    &frames,
+                    LayoutCommand::MoveFocus(direction),
+                )
+                .focus_window
+        };
+        for w in [a, b] {
+            store.insert_window(w, live_window(size));
+            store.assign_window_to_workspace(w, ws);
+            let _ = engine.handle_event(&mut store, LayoutEvent::WindowAdded(space, w));
+            let _ = engine.handle_event(&mut store, LayoutEvent::WindowFocused(space, w));
+            let _ = engine.handle_command(
+                &mut store,
+                Some(space),
+                &[space],
+                &frames,
+                LayoutCommand::ToggleWindowFloating,
+            );
+            let _ = engine.handle_event(&mut store, LayoutEvent::WindowFocused(space, w));
+            if w == a {
+                engine.layout_settings.focus_include_floating = true;
+                assert_eq!(step(&mut engine, &mut store, Direction::Right), None);
+                engine.layout_settings.focus_include_floating = false;
+            }
+        }
+        assert_eq!(step(&mut engine, &mut store, Direction::Right), Some(a));
+        engine.layout_settings.focus_include_floating = true;
+        assert_eq!(step(&mut engine, &mut store, Direction::Left), None);
+        assert_eq!(step(&mut engine, &mut store, Direction::Right), Some(b));
+        assert_eq!(step(&mut engine, &mut store, Direction::Right), None);
+        engine.layout_settings.focus_wrap = true;
+        assert_eq!(step(&mut engine, &mut store, Direction::Right), Some(a));
+        assert_eq!(step(&mut engine, &mut store, Direction::Left), Some(b));
     }
 
     #[test]
