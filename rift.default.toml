@@ -2,6 +2,11 @@
 # Copy this file to ~/.config/rift/config.toml or $HOME~/.config/rift/config.toml
 
 [settings]
+# Optional spare keys (F13 through F20) to hold instead of physical modifiers.
+# These keys are reserved for Rift. Other apps receive no simulated modifiers.
+# Mapping a hardware key to F18 is a separate keyboard setting.
+# held_modifiers = { F18 = "Ctrl + Alt + Cmd" }
+
 # Animations
 # - animate: master switch for all window animations
 # - animation_duration: seconds per animation, or settling time for spring. 0.0 is instant.
