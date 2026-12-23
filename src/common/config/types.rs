@@ -1632,10 +1632,6 @@ pub struct ScrollingLayoutSettings {
     #[serde(default = "yes")]
     #[setting(label = "Preserve window sizes")]
     pub preserve_window_sizes: bool,
-    /// Restore the scrolling strip when macOS focuses another tiled window.
-    #[serde(default)]
-    #[setting(ignore)]
-    pub exit_fullscreen_on_tile_focus: bool,
     /// Fill the usable width when a workspace has only one scrolling column.
     /// The column's stored width is restored when another column is added.
     #[serde(default)]
@@ -1691,7 +1687,6 @@ impl Default for ScrollingLayoutSettings {
             adaptive_widths: Vec::new(),
             preset_column_widths: default_scrolling_preset_column_widths(),
             preserve_window_sizes: true,
-            exit_fullscreen_on_tile_focus: false,
             expand_single_column: false,
             min_column_width_ratio: default_scrolling_min_column_width_ratio(),
             max_column_width_ratio: default_scrolling_max_column_width_ratio(),

@@ -540,6 +540,20 @@ pub enum LayoutSystemKind {
 }
 
 impl LayoutSystemKind {
+    /// A focused member of a fullscreen group is still inside that fullscreen.
+    /// Ignore floating layouts and leave dormant windows alone.
+    pub(super) fn exit_fullscreen_for_focus(&mut self, layout: LayoutId, target: WindowId) -> bool {
+        match self {
+            Self::Floating(_) => false,
+            Self::Scrolling(s) => s.exit_fullscreen_for_focus(layout, target),
+            _ if !self.has_any_fullscreen_node(layout) => false,
+            Self::Traditional(s) => s.tiles.exit_outside_focus(layout, target),
+            Self::MasterStack(s) => s.tiles.exit_outside_focus(layout, target),
+            Self::Stack(s) => s.exit_outside_focus(layout, target),
+            Self::Bsp(s) => s.exit_outside_focus(layout, target),
+        }
+    }
+
     pub(crate) fn set_stack_style(&mut self, style: crate::common::config::StackStyle) {
         match self {
             Self::Stack(system) => system.style = style,
