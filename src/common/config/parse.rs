@@ -179,6 +179,8 @@ impl Config {
                 binding_sets.insert(0, ("default".to_string(), c.keys));
 
                 let mut binding_mode_specs = Vec::with_capacity(binding_sets.len());
+                crate::sys::keyboard::validate(&c.settings.keyboard.remaps)
+                    .map_err(anyhow::Error::msg)?;
                 let held = c.settings.held_bindings().map_err(anyhow::Error::msg)?;
                 let mut keys = Vec::new();
                 let mode_names: HashSet<String> =
