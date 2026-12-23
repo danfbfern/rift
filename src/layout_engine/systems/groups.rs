@@ -57,6 +57,8 @@ impl From<LayoutRoot> for (Option<NodeId>, &'static str) {
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
 pub(super) struct GroupLayouts {
     #[serde(skip)]
+    pub(super) stack_style: crate::common::config::StackStyle,
+    #[serde(skip)]
     pub(super) inactive: HashSet<WindowId>,
     #[serde(deserialize_with = "deserialize_tile_tree")]
     pub(super) tree: Tree,

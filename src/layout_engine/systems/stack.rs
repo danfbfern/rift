@@ -104,6 +104,8 @@ impl Stack {
 /// A stack owns an ordered list; selection and fullscreen never require rebuilding it.
 #[derive(Clone, Serialize, Debug)]
 pub struct StackLayoutSystem {
+    #[serde(skip)]
+    pub(super) style: crate::common::config::StackStyle,
     layouts: SlotMap<LayoutId, Stack>,
     next_node: u32,
     default_orientation: StackDefaultOrientation,
@@ -196,6 +198,7 @@ impl<'de> Deserialize<'de> for StackLayoutSystem {
             (layouts, next_node)
         };
         Ok(Self {
+            style: Default::default(),
             layouts,
             next_node,
             default_orientation,
@@ -219,6 +222,7 @@ impl StackLayoutSystem {
         window_insertion_point: WindowInsertionPoint,
     ) -> Self {
         Self {
+            style: Default::default(),
             layouts: SlotMap::with_key(),
             next_node: 1,
             default_orientation,
@@ -390,13 +394,23 @@ impl LayoutSystem for StackLayoutSystem {
             .copied()
             .map(|c| {
                 let (min, fixed, _, _) = traditional_leaf_axis_constraints(c, horizontal);
-                fixed.unwrap_or(min)
+                match self.style {
+                    crate::common::config::StackStyle::Cascade => fixed.unwrap_or(min),
+                    crate::common::config::StackStyle::Accordion => {
+                        fixed.unwrap_or(c.normalized().min_for_axis(horizontal))
+                    }
+                }
             })
             .unwrap_or(0.0);
-        let offset = super::tiles::stack_offset_with_required_size(
-            rect, horizontal, count, offset, required,
+        let focus = if self.inactive.is_empty() {
+            active
+        } else {
+            stack.members[..active].iter().filter(|m| self.window_participates(m.window)).count()
+        };
+        let geometry = super::tiles::stack_layout_result(
+            rect, count, offset, horizontal, line,
+            super::tiles::StackSlots::new(self.style, focus), required,
         );
-        let geometry = super::tiles::stack_layout_result(rect, count, offset, horizontal, line);
         stack
             .members
             .iter()
@@ -784,6 +798,85 @@ mod tests {
     use crate::layout_engine::systems::LayoutEdit;
 
     fn w(idx: u32) -> WindowId { WindowId::new(1, idx) }
+
+    fn stack_frames(
+        system: &StackLayoutSystem,
+        layout: LayoutId,
+        constraints: &HashMap<WindowId, WindowLayoutConstraints>,
+    ) -> Vec<CGRect> {
+        use objc2_core_foundation::{CGPoint, CGSize};
+        system.calculate_layout(
+            layout, CGRect::new(CGPoint::ZERO, CGSize::new(1000., 800.)), 20.,
+            constraints, &GapSettings::default(), StackLineReserve::default(),
+        ).into_iter().map(|(_, frame)| frame).collect()
+    }
+
+    #[test]
+    fn accordion_reveals_only_immediate_neighbors_in_both_orientations() {
+        use crate::common::config::StackStyle;
+        for orientation in [StackDefaultOrientation::Horizontal, StackDefaultOrientation::Vertical] {
+            let horizontal = orientation == StackDefaultOrientation::Horizontal;
+            let mut system = StackLayoutSystem::new(orientation);
+            let layout = system.create_layout();
+            for index in 1..=6 {
+                system.add_window_after_selection(layout, w(index));
+            }
+            let axis = |r: CGRect| if horizontal {
+                (r.origin.x, r.size.width)
+            } else {
+                (r.origin.y, r.size.height)
+            };
+            let extent = if horizontal { 1000. } else { 800. };
+            let cascade = stack_frames(&system, layout, &HashMap::default());
+            assert_eq!(axis(cascade[5]), (100., extent - 100.));
+            system.style = StackStyle::Accordion;
+            for focus in 0..6 {
+                system.select_window(layout, w(focus as u32 + 1));
+                let frames = stack_frames(&system, layout, &HashMap::default());
+                let start = if focus == 0 { 0. } else { 20. };
+                let end = if focus == 5 { 0. } else { 20. };
+                for (i, frame) in frames.into_iter().enumerate() {
+                    let x = if i + 1 == focus { 0. } else if i == focus + 1 { start + 20. } else { start };
+                    assert_eq!(axis(frame), (x, extent - start - end));
+                }
+            }
+            system.style = StackStyle::Cascade;
+            assert_eq!(stack_frames(&system, layout, &HashMap::default()), cascade);
+        }
+    }
+
+    #[test]
+    fn accordion_skips_inactive_windows_and_respects_required_size() {
+        let mut system = StackLayoutSystem::new(StackDefaultOrientation::Horizontal);
+        system.style = crate::common::config::StackStyle::Accordion;
+        let layout = system.create_layout();
+        for index in 1..=5 {
+            system.add_window_after_selection(layout, w(index));
+        }
+        system.select_window(layout, w(3));
+        system.set_window_participation(w(2), false);
+        let mut limits = HashMap::default();
+        limits.insert(w(3), WindowLayoutConstraints {
+            is_resizable: true, min_width: 980., ..Default::default()
+        });
+        let frames = stack_frames(&system, layout, &limits);
+        assert_eq!(frames.len(), 4);
+        assert_eq!(frames[1].size.width, 980.);
+        assert_eq!(frames.iter().map(|f| f.origin.x).collect::<Vec<_>>(), [0., 10., 20., 10.]);
+        limits.insert(w(3), WindowLayoutConstraints {
+            locked_width: 990., locked_height: 800., ..Default::default()
+        });
+        let fixed = stack_frames(&system, layout, &limits);
+        assert_eq!(fixed[1].size.width, 990.);
+        assert_eq!(fixed[1].origin.x, 5.);
+        system.edit(layout, LayoutEdit::Fullscreen { within_gaps: false }).discard();
+        assert_eq!(stack_frames(&system, layout, &HashMap::default())[1].size.width, 1000.);
+        system.edit(layout, LayoutEdit::ExitFullscreen(w(3))).discard();
+        for i in [1, 4, 5] {
+            system.set_window_participation(w(i), false);
+        }
+        assert_eq!(stack_frames(&system, layout, &HashMap::default())[0].size.width, 1000.);
+    }
 
     #[test]
     fn moving_past_the_stack_edge_leaves_the_move_to_the_engine() {

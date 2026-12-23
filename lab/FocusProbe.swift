@@ -13,7 +13,7 @@ func active() -> Int32? { workspace.frontmostApplication?.processIdentifier }
 guard active() == from else { exit(3) }
 let events = [true, false].map { down -> CGEvent in
     let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)!
-    event.flags = [.maskControl, .maskAlternate, .maskCommand]
+    event.flags = down ? [.maskControl, .maskAlternate, .maskCommand] : []
     return event
 }
 let start = DispatchTime.now().uptimeNanoseconds

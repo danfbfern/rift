@@ -184,6 +184,8 @@ fingers = 3
 propagate_to_workspace_swipe = false
 
 [settings.layout.stack]
+# "cascade" shows each member. "accordion" previews only the previous and next.
+style = "cascade"
 # How much of each stacked window sticks out (in pixels)
 # Set to 0.0 to have them directly on top of each other.
 # Recommended: 30-50 for clear edges while keeping focus visible.

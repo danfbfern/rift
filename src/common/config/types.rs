@@ -1813,9 +1813,22 @@ pub enum StackDefaultOrientation {
     Vertical,
 }
 
+#[derive(Serialize, Deserialize, Debug, Default, PartialEq, Eq, Clone, Copy, ConfigEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum StackStyle {
+    #[default]
+    Cascade,
+    Accordion,
+}
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ConfigSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StackSettings {
+    /// Cascade exposes every member. Accordion exposes only the adjacent members.
+    #[serde(default)]
+    #[setting(label = "Stack style", choices)]
+    pub style: StackStyle,
+
     #[serde(flatten)]
     #[setting(ignore)]
     pub base: BaseLayoutSettings,
@@ -1897,6 +1910,7 @@ impl Default for StackSettings {
     fn default() -> Self {
         Self {
             base: BaseLayoutSettings::default(),
+            style: StackStyle::default(),
             stack_offset: default_stack_offset(),
             default_orientation: default_stack_orientation(),
             prevent_focus_escape: false,

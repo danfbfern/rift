@@ -4,6 +4,7 @@ use super::groups::GroupLayouts;
 use super::{EditResult, WindowLayoutConstraints};
 use crate::actor::app::WindowId;
 use crate::common::collections::HashMap;
+use crate::common::config::StackStyle;
 use crate::layout_engine::systems::constraints::{
     AxisConstraints, ConstraintCache, axis_slot, constrain_frame, container_axis_constraints,
     solve_axis_lengths, traditional_leaf_axis_constraints,
@@ -13,7 +14,50 @@ use crate::layout_engine::{Direction, LayoutId, LayoutKind, Orientation, ResizeO
 use crate::model::tree::{NodeId, NodeMap, Placement};
 use crate::sys::geometry::Round;
 
+/// Stack members keep their logical order even when several share a frame.
+#[derive(Clone, Copy)]
+pub(super) enum StackSlots {
+    Cascade,
+    Accordion { focus: usize },
+}
+
+impl StackSlots {
+    pub(super) fn new(style: StackStyle, focus: usize) -> Self {
+        match style {
+            StackStyle::Cascade => Self::Cascade,
+            StackStyle::Accordion => Self::Accordion { focus },
+        }
+    }
+
+    fn count(self, members: usize) -> usize {
+        match self {
+            Self::Cascade => members,
+            Self::Accordion { focus } => {
+                1 + usize::from(focus > 0) + usize::from(focus + 1 < members)
+            }
+        }
+    }
+
+    fn position(self, index: usize) -> usize {
+        match self {
+            Self::Cascade => index,
+            Self::Accordion { focus } => {
+                let center = usize::from(focus > 0);
+                if index + 1 == focus {
+                    0
+                } else if index == focus + 1 {
+                    center + 1
+                } else {
+                    // More distant windows sit directly behind the focused one.
+                    center
+                }
+            }
+        }
+    }
+}
+
 pub(super) struct StackLayoutResult {
+    slots: StackSlots,
     frame: CGRect,
     stack_offset: f64,
     max_origin: f64,
@@ -21,7 +65,13 @@ pub(super) struct StackLayoutResult {
 }
 
 impl StackLayoutResult {
-    fn new(container: CGRect, count: usize, stack_offset: f64, horizontal: bool) -> Self {
+    fn new(
+        container: CGRect,
+        count: usize,
+        stack_offset: f64,
+        horizontal: bool,
+        slots: StackSlots,
+    ) -> Self {
         let offset_space = if count == 0 {
             0.0
         } else {
@@ -36,6 +86,7 @@ impl StackLayoutResult {
         *length = (extent - offset_space).max(100.0).min(extent);
         let max_origin = (start + extent - *length).max(start);
         Self {
+            slots,
             frame,
             stack_offset,
             max_origin,
@@ -44,6 +95,7 @@ impl StackLayoutResult {
     }
 
     pub(super) fn get_frame_for_index(&self, index: usize) -> CGRect {
+        let index = self.slots.position(index);
         let mut frame = self.frame;
         let origin = if self.horizontal {
             &mut frame.origin.x
@@ -79,6 +131,7 @@ impl NodeMap {
         node: NodeId,
         constraints: &HashMap<WindowId, WindowLayoutConstraints>,
         stack_offset: f64,
+        style: StackStyle,
         stack_line: crate::common::config::StackLineReserve,
         gaps: &crate::common::config::GapSettings,
         horizontal: bool,
@@ -91,6 +144,22 @@ impl NodeMap {
         }
 
         let kind = self[node].layout.kind;
+        let stack_extent = if kind.is_stacked() {
+            let children = node.children(self).filter(|child| prepared.contains_key(child));
+            let focus = if style == StackStyle::Accordion {
+                let active = self.participating_child(node, false, |c| prepared.contains_key(&c));
+                node.children(self)
+                    .filter(|c| prepared.contains_key(c))
+                    .position(|c| Some(c) == active)
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            let slots = StackSlots::new(style, focus).count(children.count());
+            stack_offset.max(0.0) * slots.saturating_sub(1) as f64
+        } else {
+            0.0
+        };
         container_axis_constraints(
             node.children(self)
                 .filter_map(|child| prepared.get(&child))
@@ -102,7 +171,7 @@ impl NodeMap {
             } else {
                 gaps.inner.vertical
             },
-            stack_offset,
+            stack_extent,
             stack_line.on_axis(kind, horizontal),
         )
     }
@@ -208,15 +277,11 @@ impl Projection<'_> {
                 let layout = stack_layout_result(
                     rect,
                     children.len(),
-                    stack_offset_with_required_size(
-                        rect,
-                        is_horizontal,
-                        children.len(),
-                        stack_offset,
-                        fixed.unwrap_or(min),
-                    ),
+                    stack_offset,
                     is_horizontal,
                     stack_line,
+                    StackSlots::new(self.tiles.stack_style, focused_idx),
+                    fixed.unwrap_or(min),
                 );
                 for (idx, child) in children.into_iter().enumerate() {
                     self.apply(
@@ -343,17 +408,17 @@ pub(super) fn stack_layout_result(
     stack_offset: f64,
     is_horizontal: bool,
     stack_line: crate::common::config::StackLineReserve,
+    slots: StackSlots,
+    required: f64,
 ) -> StackLayoutResult {
-    StackLayoutResult::new(
-        if child_count > 1 {
-            stack_line.inset(rect, is_horizontal)
-        } else {
-            rect
-        },
-        child_count,
-        stack_offset,
-        is_horizontal,
-    )
+    let count = slots.count(child_count);
+    let offset = stack_offset_with_required_size(rect, is_horizontal, count, stack_offset, required);
+    let area = if child_count > 1 {
+        stack_line.inset(rect, is_horizontal)
+    } else {
+        rect
+    };
+    StackLayoutResult::new(area, count, offset, is_horizontal, slots)
 }
 
 pub(super) fn remove_and_rebalance(tiles: &mut GroupLayouts, window: WindowId) {
@@ -665,6 +730,7 @@ pub(super) fn project(
                     child,
                     constraints,
                     stack_offset,
+                    tiles.stack_style,
                     stack_line,
                     gaps,
                     horizontal,

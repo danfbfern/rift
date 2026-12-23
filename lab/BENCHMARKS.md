@@ -1,5 +1,7 @@
 # Rift Lab performance history
 
+Build IDs below refer to the original measured binaries before history consolidation.
+
 ## How to compare builds
 
 Use an optimized signed build and one manager at a time. Leave M empty on the 1800-point built-in screen and 3 empty on the 3440-point display. Keep both in Scrolling and leave focus alone. Run after compilation finishes. Use the same gaps, presets, display arrangement and apps for the two implementations being compared. Record any differences and keep older results.
@@ -55,3 +57,31 @@ All 80 final actions matched the companion widths and retained focus. No final o
 Across the same 80-command workload the median fell from 101.1 to 30.25 ms. Transient intersections occurred in 58 companion and 56 native trials. MacBook samples increased from 19 to 24 and ultrawide samples fell from 39 to 32. The measurements support lower latency. They do not establish smoother rendering. For grow and shrink alone, the stock, companion and native medians were 25.6, 101.1 and 30.2 ms across 40 trials per path.
 
 The final build's transfers had two transient intersections on the MacBook and zero on the ultrawide. All 20 retained focus with equal column widths and no final overlap. Stock had nine and eight transient intersections respectively. Transfer times can vary independently of the resize implementation. The focus check passed 60 transitions with 20.75 ms median and 24.43 ms p95, including separate checks for joined rows and fullscreen.
+
+## Stack style comparison
+
+Run `rift-lab benchmark-stack` with Lab running, an empty Scrolling M, 20 pt stack offset and permission to post keyboard events. The test restores the runtime style, workspace layout and active workspaces. It uses five independent resizable windows and four round trips per case. Each shortcut is timed from event posting to the target app becoming frontmost. WindowServer bounds are checked separately after settling. Neither measurement times rendered pixels.
+
+| Axis | Style | Transitions | Median ms | p95 ms | Focused span, pt |
+|---|---|---:|---:|---:|---:|
+| Horizontal | Cascade | 32 | 23.65 | 29.93 | 1712 |
+| Horizontal | Accordion | 32 | 25.68 | 31.91 | 1752 middle, 1772 edge |
+| Vertical | Cascade | 32 | 21.42 | 29.63 | 1041 |
+| Vertical | Accordion | 32 | 24.68 | 32.17 | 1081 middle, 1101 edge |
+
+Lab fadafe6 on the built-in display passed all 128 checks. Cascade showed all four offsets. Accordion exposed only the immediate neighbours. The extra space came with slightly higher measured focus latency in this run.
+
+A second run with explicit modifier release on key-up passed another 128 checks. Horizontal Cascade and Accordion medians were 21.32 and 23.60 ms. Vertical medians were 20.97 and 24.33 ms. The benchmark temporarily comments out the standard Accordion override in ~/.config/rift/lab.toml because it takes precedence over runtime edits. It restores the original file on exit. Avoid concurrent edits during the run.
+
+## Resize ordering experiment after Accordion
+
+Compared the signed fadafe6 build with the same engine plus a local change to dispatch shrink-only batches ahead of batches containing growth, and shrink before growth inside an app. Both ran `rift-lab benchmark-resize native --rounds 10`. Each display had 40 actions split evenly between grow, shrink, preset and balance.
+
+| Display and build | Median ms | p95 ms | Intersections | Mean peak overlap pt | Extra gaps >1 pt |
+|---|---:|---:|---:|---:|---:|
+| MacBook control | 28.9 | 35.3 | 20 | 105.8 | 2 |
+| MacBook shrink first | 29.6 | 36.1 | 25 | 170.4 | 1 |
+| Ultrawide control | 31.05 | 37.5 | 37 | 167.2 | 24 |
+| Ultrawide shrink first | 31.35 | 39.0 | 26 | 110.7 | 20 |
+
+The mean includes zero for trials with no overlap. Extra gaps are relative to the initial spacing. All 160 actions retained focus and had no final intersection. All balance operations restored the initial widths. Across both displays the median rose from 29.3 to 30.5 ms. The change was discarded because the MacBook regressed. Dispatch order cannot ensure completion order across applications. These are sampled WindowServer bounds and do not measure displayed frames. A future trial should measure time spent overlapping and compare rendered frames before introducing any waits.

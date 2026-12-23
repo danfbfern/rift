@@ -620,12 +620,13 @@ fn sample(source: &ConfigSource, mode: LayoutMode, size: CGSize) -> [PreviewWind
                 layout.stack.default_orientation,
                 StackDefaultOrientation::Vertical | StackDefaultOrientation::Perpendicular
             );
-            // Cascaded cards: each window further back peeks out by the offset and
-            // is narrower, so the stack reads as depth rather than stripes.
             let along = if vertical { h } else { w };
             let offset = (layout.stack.stack_offset * 0.15 * scale).clamp(3.0, along / 5.0);
-            let inset = if vertical { w } else { h } / 12.0;
-            for i in 0..3 {
+            let accordion = layout.stack.style == crate::common::config::StackStyle::Accordion;
+            let inset = if accordion { 0.0 } else { (if vertical { w } else { h }) / 12.0 };
+            // Draw the focused card last. Accordion centers it between its neighbors.
+            let order = if accordion { [0, 2, 1] } else { [0, 1, 2] };
+            for i in order {
                 let depth = (2 - i) as f64;
                 let (x, y) = (depth * inset, i as f64 * offset);
                 let (across, length) = (2.0 * depth * inset, 2.0 * offset);

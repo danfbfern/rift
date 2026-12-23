@@ -11703,6 +11703,35 @@ fn topology_snapshot_preserves_workspace_placement_with_incomplete_delta() {
 }
 
 #[test]
+fn accordion_repositions_neighbors_after_native_focus() {
+    let (mut apps, mut reactor) = test_context();
+    let space = SpaceId::new(1);
+    let screen = CGRect::new(CGPoint::ZERO, CGSize::new(1000., 800.));
+    let layout = &mut reactor.config.settings.layout;
+    layout.stack.style = crate::common::config::StackStyle::Accordion;
+    layout.stack.default_orientation = crate::common::config::StackDefaultOrientation::Horizontal;
+    layout.stack.stack_offset = 20.;
+    layout.gaps = Default::default();
+    reactor.layout_manager.layout_engine.set_layout_settings(layout);
+    reactor.handle_event(space_state_event(vec![screen], vec![Some(space)]));
+    reactor.handle_test_layout_command(LayoutCommand::SetWorkspaceLayout {
+        workspace: None,
+        mode: LayoutMode::Stack,
+    });
+    apps.make_app_and_settle(&mut reactor, 1, make_windows(5));
+    let members = stack_members(&active_container_tree(&reactor, space));
+    let order = &members[0].1;
+    assert_eq!(order.len(), 5);
+    for (index, width) in [(0, 980.), (1, 960.), (4, 980.)] {
+        let window = WindowId::new(1, order[index]);
+        reactor.handle_event(Event::WindowServerFocusChanged(window, space, None));
+        apps.simulate_until_quiet(&mut reactor);
+        assert_eq!(reactor.layout_manager.layout_engine.selected_window(space), Some(window));
+        assert_eq!(apps.windows[&window].frame.size.width, width);
+    }
+}
+
+#[test]
 fn stack_tabs_follow_focus_without_arranging_windows() {
     let (mut apps, mut reactor) = test_context();
     let space = SpaceId::new(1);

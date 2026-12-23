@@ -18,6 +18,7 @@ Run these commands from the checkout. Use macOS with Python 3.9+, Xcode command 
 | `rift-lab switch brew` | Select Homebrew directly |
 | `rift-lab build` | Build and sign the optimized manager in ~/Applications and check its Accessibility grant |
 | `rift-lab benchmark-resize native` | Measure resizing on empty Scrolling workspaces M and 3 |
+| `rift-lab benchmark-stack` | Compare Cascade and Accordion with five temporary windows on empty Scrolling M |
 | `rift-lab benchmark-focus` | Measure native arrow focus with temporary windows on M |
 | `./rift-lab benchmark --pairs 5 --workspace M` | Measure the current manager with riftx |
 
@@ -90,10 +91,19 @@ For the initial trial, two ad hoc builds reported false with different hash-base
 
 A new Mac can automate clone, build, signing with an existing identity, verification and installation. Plan for a local privacy approval. Keep this macOS step separate from cross-platform dotfiles. To retire the test, remove its Accessibility entry if granted, then archive the lab checkout. The probe installs no service.
 
+## Fork workflow
+
+1. Keep `main` aligned with upstream. Use `lab` for the daily build. Start fork-only work on a topic branch from `lab`. For general fixes, keep a clean branch based on the upstream snapshot and cherry-pick the general changes onto a Lab integration branch.
+2. Open the integration PR explicitly against **danfbfern/rift**, base **lab**. Check the destination before submitting. Include the problem, reproduction, tests, benchmark comparison where relevant, and any rollback or configuration notes.
+3. Squash merge one independently reversible change per PR. Include its tests, documentation and benchmark results. Keep unrelated fixes separate. Use a descriptive conventional commit title. Revert the squash commit to roll back that feature.
+4. Keep published history stable. Use the clean feature branch for potential upstream contributions. Obtain explicit owner approval before interacting with upstream, including fetching updates, opening issues or submitting PRs. The upstream commands below are for approved work only.
+
+Historical benchmark IDs identify the actual builds tested before history consolidation. The original Lab history is retained locally under `refs/backups/before-squash/lab`.
+
 ## Development conventions
 
-- Keep upstream defaults. For example, an optional Stack style could default to cascade and opt into accordion. Keep the existing cascade path intact. Add a small dispatch at the current layout call site and put the new geometry and tests in a separate module. These are proposed settings only.
-- Make one change per commit, pair it with regression tests and keep unrelated formatting separate. Require measurements for performance refactors.
+- Keep upstream defaults. Stack uses Cascade unless explicitly configured. Set `style = "accordion"` in `[settings.layout.stack]` to expose only the immediate neighbours. Each strip uses `stack_offset` points, reduced when necessary to accommodate minimum sizes. This applies to Stack and embedded stacks. Joined scrolling rows retain their split.
+- Group related work into one squash commit per feature, pair it with regression tests and keep unrelated formatting separate. Require measurements for performance refactors.
 - Use the public fork as origin. Keep main aligned with upstream/main and the Lab tools on lab. Configure upstream as https://github.com/acsandmann/rift.git and disable pushes to it. On a fresh clone repeat the local Git settings below. Keep release workflows disabled on the fork.
 - Fetch tags and test selected updates on a disposable integration branch. Review reused resolutions before staging. A clean merge still needs tests. Offer general fixes upstream separately after approval.
 
@@ -138,9 +148,9 @@ The permission test uses the app in the selected Cargo target directory under la
 ## Priorities and evidence
 
 1. Compare stock v0.9.2 and v0.9.4 before adding fixes. Measure first reveal of hidden workspaces after display changes. Calculate final geometry before presentation.
-2. Implemented in 4edf2d9. Adapt scrolling column widths per display. Preserve manual widths, groups, focus and a 2% overflow preview.
-3. Add opt-in accordion with immediate neighbours visible, including edge focus, fixed-size windows and both orientations.
-4. Implemented in fc480b7 and 3224cb9. Batch resizing and balancing in one layout update.
+2. Implemented. Adapt scrolling column widths per display. Preserve manual widths, groups, focus and a 2% overflow preview.
+3. Implemented. Opt-in Accordion supports edge focus and both orientations.
+4. Implemented. Batch resizing and balancing in one layout update.
 5. Explore accordion inside scrolling columns.
 6. Test fullscreen focus behaviour.
 7. Keep menu bar exceptions narrow. Gitify is the known case.

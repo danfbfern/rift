@@ -306,6 +306,7 @@ impl VirtualWorkspace {
         settings: &LayoutSettings,
         display: Option<&str>,
     ) {
+        system.set_stack_style(settings.stack.style);
         let insertion_point = settings.window_insertion_point_for(mode);
         match system {
             LayoutSystemKind::Traditional(system) => {

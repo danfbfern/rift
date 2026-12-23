@@ -13,7 +13,7 @@ pub(super) fn container_axis_constraints(
     kind: LayoutKind,
     horizontal: bool,
     gap: f64,
-    stack_offset: f64,
+    stack_extent: f64,
     reserve: f64,
 ) -> AxisSummary {
     let aligned =
@@ -49,7 +49,7 @@ pub(super) fn container_axis_constraints(
     } else if !aligned {
         reserve
     } else if stacked {
-        stack_offset.max(0.0) * (count - 1) as f64 + reserve
+        stack_extent + reserve
     } else {
         gap * (count - 1) as f64
     };

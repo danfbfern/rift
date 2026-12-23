@@ -540,6 +540,15 @@ pub enum LayoutSystemKind {
 }
 
 impl LayoutSystemKind {
+    pub(crate) fn set_stack_style(&mut self, style: crate::common::config::StackStyle) {
+        match self {
+            Self::Stack(system) => system.style = style,
+            Self::Traditional(system) => system.tiles.stack_style = style,
+            Self::MasterStack(system) => system.tiles.stack_style = style,
+            _ => {}
+        }
+    }
+
     /// Seed a freshly loaded layout's participation without editing its saved viewport.
     pub(crate) fn initialize_dormant_windows(&mut self, windows: Vec<WindowId>) {
         if let Self::Scrolling(system) = self {

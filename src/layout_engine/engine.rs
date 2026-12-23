@@ -10,7 +10,7 @@ use super::{Direction, FloatingManager, LayoutId, LayoutSystemKind, ResizeOrient
 use crate::actor::app::AppInfo;
 use crate::actor::app::{WindowId, pid_t};
 use crate::common::collections::{HashMap, HashSet};
-use crate::common::config::{LayoutMode, LayoutSettings, WindowInsertionPoint, WorkspaceSelector};
+use crate::common::config::{LayoutMode, LayoutSettings, StackStyle, WindowInsertionPoint, WorkspaceSelector};
 use crate::layout_engine::LayoutSystem;
 use crate::layout_engine::floating::FloatingFullscreenKind;
 use crate::layout_engine::systems::{
@@ -2417,10 +2417,11 @@ impl LayoutEngine {
                     self.workspaces.set_last_focused_window(space, ws_id, Some(wid));
                     return EventResponse {
                         changed: selection_changed
-                            && matches!(
+                            && (matches!(
                                 self.active_layout_mode_at(space),
                                 LayoutMode::Scrolling | LayoutMode::Floating
-                            ),
+                            ) || (self.layout_settings.stack.style == StackStyle::Accordion
+                                && self.focus_changes_geometry(space))),
                         ..EventResponse::default()
                     };
                 } else {

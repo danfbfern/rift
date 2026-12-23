@@ -795,6 +795,25 @@ mod tests {
     }
 
     #[test]
+    fn accordion_in_a_traditional_group_uses_the_local_selection() {
+        use crate::common::config::{StackDefaultOrientation, StackStyle};
+        let mut system = TraditionalLayoutSystem::new(WindowInsertionPoint::EndOfTree, true);
+        system.tiles.stack_style = StackStyle::Accordion;
+        let layout = system.create_layout();
+        for index in 1..=5 {
+            system.update(WindowChange::Add(layout, w(index), None));
+        }
+        system.edit(layout, LayoutEdit::Group(GroupEdit::Stack(StackDefaultOrientation::Horizontal))).discard();
+        system.focus(layout, Focus::Select(w(2))).handled;
+        let frames = system.calculate_layout(
+            layout, CGRect::new(CGPoint::ZERO, CGSize::new(1000., 800.)), 20.,
+            &HashMap::default(), &Default::default(), Default::default(),
+        );
+        let x = |id| frames.iter().find(|(window, _)| *window == w(id)).unwrap().1.origin.x;
+        assert_eq!([x(1), x(2), x(3), x(4), x(5)], [0., 20., 40., 20., 20.]);
+    }
+
+    #[test]
     fn splitting_a_narrow_tile_preserves_the_other_tiles_width() {
         let mut system = TraditionalLayoutSystem::new(WindowInsertionPoint::NextToSelection, false);
         let layout = system.create_layout();

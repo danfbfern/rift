@@ -64,6 +64,8 @@ def measure(mode, name, count, rounds):
                 start_time = time.monotonic()
                 changed = None
                 crossed = False
+                peak_overlap = extra_gap = 0
+                gaps = [b[0]-a[0]-a[2] for a,b in zip(initial,initial[1:])]
                 with sp.Popen(command,stdout=sp.DEVNULL) as proc:
                     while time.monotonic()-start_time < .5 or proc.poll() is None:
                         current = frames(ids)
@@ -71,10 +73,15 @@ def measure(mode, name, count, rounds):
                             changed = round((time.monotonic()-start_time)*1000,1)
                             last = current
                             crossed |= overlap(last)
+                            for gap,a,b in zip(gaps,last,last[1:]):
+                                distance = b[0]-a[0]-a[2]
+                                peak_overlap = max(peak_overlap, -distance)
+                                extra_gap = max(extra_gap, distance-gap)
                         time.sleep(.004)
                 if proc.returncode or not last or frames(ids)!=last:
                     raise RuntimeError('Command failed or unstable geometry')
                 row = dict(mode=mode, count=count, op=op, ms=changed, overlap=crossed,
+                           peak_overlap=peak_overlap, extra_gap=extra_gap,
                            final_overlap=overlap(last), widths=[r[2] for r in last],
                            restored=all(abs(a[2]-b[2])<=2 for a,b in zip(initial,last)),
                            focus=any(w['is_focused'] and w['id']==selected for w in check()))

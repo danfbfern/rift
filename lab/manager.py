@@ -180,7 +180,7 @@ def choose(old):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("build", "version", "switch", "benchmark", "benchmark-resize", "benchmark-focus"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("build", "version", "switch", "benchmark", "benchmark-resize", "benchmark-focus", "benchmark-stack"):
         raise RuntimeError("Run ./rift-lab help")
     action = sys.argv[1]
     if action == "switch" and len(sys.argv) > 2:
@@ -214,6 +214,12 @@ def main():
             sp.run(["bash", "lab/build.sh"], check=True)
             preflight("lab")
             print("Signed Lab manager has Accessibility access")
+            return
+        if action == "benchmark-stack":
+            if old != "lab" or not ready(old):
+                raise RuntimeError("Start Lab before testing stacks")
+            from stack_benchmark import main as compare_stacks
+            compare_stacks()
             return
         if action == "benchmark-focus":
             if old != "lab" or not ready(old):
