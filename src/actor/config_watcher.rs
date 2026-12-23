@@ -18,7 +18,7 @@ pub struct ConfigWatcher {
     real_file: Option<PathBuf>,
     real_file_id: Option<(u64, u64)>,
     parents: HashSet<PathBuf>,
-    last_text: Option<String>,
+    last_text: Option<(String, Option<String>)>,
     config_tx: config_actor::Sender,
 }
 
@@ -127,6 +127,7 @@ impl ConfigWatcher {
     fn is_relevant(&self, event: &Event) -> bool {
         event.paths.iter().any(|path| {
             path == &self.file
+                || (self.file.ends_with("config.toml") && *path == self.file.with_file_name("lab.toml"))
                 || self.real_file.as_ref() == Some(path)
                 || self.parents.contains(path)
                 || self
@@ -145,15 +146,23 @@ impl ConfigWatcher {
                 return;
             }
         };
-        if self.last_text.as_ref() == Some(&text) {
+        let extra = match config::lab_overrides(&self.file) {
+            Ok(extra) => extra,
+            Err(error) => {
+                warn!("Failed to read lab.toml: {error}");
+                return;
+            }
+        };
+        let pair = (text, extra);
+        if self.last_text.as_ref() == Some(&pair) {
             return;
         }
         // Query the actor's authoritative setting, including changes made through Settings.
         let Ok(current) = self.query_config() else { return };
-        let text = self.last_text.insert(text);
+        let (text, extra) = self.last_text.insert(pair);
         if !current.settings.hot_reload {
-            match config::Config::parse(text) {
-                Ok(new_cfg) if new_cfg.keys != current.keys => {}
+            match config::ConfigDocument::load_layered(text, extra.clone()) {
+                Ok((_, new_cfg)) if new_cfg.keys != current.keys => {}
                 Ok(_) => return,
                 Err(error) => {
                     warn!("Failed to parse config file for diff check: {error}");

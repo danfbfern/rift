@@ -12,6 +12,9 @@ use crate::sys::hotkey::Hotkey;
 impl Config {
     pub fn read(path: &Path) -> anyhow::Result<Config> {
         let buf = std::fs::read_to_string(path)?;
+        if let Some(extra) = lab_overrides(path)? {
+            return Ok(ConfigDocument::load_layered(&buf, Some(extra))?.1);
+        }
         Self::parse(&buf)
     }
 

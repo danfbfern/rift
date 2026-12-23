@@ -58,6 +58,7 @@ impl Column {
         &self,
         view: f64,
         gap: f64,
+        default_ratio: f64,
         settings: &ScrollingLayoutSettings,
         constraints: &HashMap<WindowId, WindowLayoutConstraints>,
         inactive: &HashSet<WindowId>,
@@ -71,7 +72,7 @@ impl Column {
                 .and_then(|wid| constraints.get(wid))
                 .map(|c| c.locked_width)
                 .filter(|w| settings.preserve_window_sizes && w.is_finite() && *w > 0.0)
-                .map_or(settings.column_width_ratio, |w| width_ratio(view, gap, w)),
+                .map_or(default_ratio, |w| width_ratio(view, gap, w)),
         };
         proportional_width(view, gap, clamp_ratio(ratio, settings))
     }
@@ -410,7 +411,7 @@ fn centered_offset(view: f64, column: ColumnGeometry) -> f64 {
 
 impl Geometry {
     fn build(
-        state: &LayoutState,
+        state: &mut LayoutState,
         settings: &ScrollingLayoutSettings,
         inactive: &HashSet<WindowId>,
         screen: CGRect,
@@ -443,6 +444,27 @@ impl Geometry {
                 .filter(|c| c.windows().any(|w| !inactive.contains(w)))
                 .count()
         };
+        let rule = settings.adaptive_widths.iter()
+            .filter(|rule| screen.size.width >= f64::from(rule.min_display_width))
+            .max_by_key(|rule| rule.min_display_width);
+        let adaptive_ratio = rule.map(|rule| {
+            if active_columns > rule.columns {
+                (1.0 - rule.overflow_preview) / rule.columns.max(1) as f64
+            } else {
+                1.0 / active_columns.max(1) as f64
+            }
+        });
+        // Keep manual proportions through focus and ordinary redraws. A new
+        // column count or width target starts a fresh distribution.
+        let basis = adaptive_ratio.map(|ratio| (active_columns, ratio));
+        if state.width_basis != basis && state.width_basis.is_some() {
+            for column in &mut state.arrangement.columns {
+                if matches!(column.width, ColumnWidth::Proportion(_)) {
+                    column.width = ColumnWidth::Default;
+                }
+            }
+        }
+        state.width_basis = basis;
         for column in &state.arrangement.columns {
             let active_rows = column.rows.iter().filter(|row| !inactive.contains(&row.window));
             let mut rows = Vec::with_capacity(column.rows.len());
@@ -477,6 +499,7 @@ impl Geometry {
                 column.resolved_width(
                     tiling.size.width,
                     gaps.inner.horizontal,
+                    adaptive_ratio.unwrap_or(settings.column_width_ratio),
                     settings,
                     &constraints,
                     inactive,
@@ -722,6 +745,7 @@ struct LayoutState {
     arrangement: Arrangement,
     camera: Camera,
     geometry: Option<Geometry>,
+    width_basis: Option<(usize, f64)>,
 }
 
 // Store the camera relative to its active column as well as its absolute
@@ -730,7 +754,10 @@ struct LayoutState {
 impl Serialize for LayoutState {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut stored = serializer.serialize_struct("LayoutState", 8)?;
+        let mut stored = serializer.serialize_struct("LayoutState", 8 + usize::from(self.width_basis.is_some()))?;
+        if self.width_basis.is_some() {
+            stored.serialize_field("width_basis", &self.width_basis)?;
+        }
         stored.serialize_field("columns", &self.arrangement.columns)?;
         stored.serialize_field("active_column", &self.arrangement.active_column)?;
         stored.serialize_field("next_column_id", &self.arrangement.next_column_id)?;
@@ -765,6 +792,7 @@ impl Serialize for LayoutState {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct StoredLayoutState {
+    width_basis: Option<(usize, f64)>,
     columns: Vec<StoredColumn>,
     active_column: usize,
     next_column_id: u64,
@@ -863,6 +891,7 @@ impl From<StoredLayoutState> for LayoutState {
                 ..Camera::default()
             },
             geometry: None,
+            width_basis: stored.width_basis,
         };
         if let Some(window) = stored.selected {
             state.arrangement.activate(window);
@@ -1089,6 +1118,7 @@ impl LayoutState {
                     column.width = ColumnWidth::Fixed(column.resolved_width(
                         tiling.size.width,
                         gaps.inner.horizontal,
+                        settings.column_width_ratio,
                         settings,
                         constraints,
                         inactive,
@@ -1173,6 +1203,11 @@ impl LayoutState {
         let Some(g) = &self.geometry else { return };
         match &mut self.camera.viewport {
             Viewport::Static(offset) | Viewport::Pending { target: offset, .. } => {
+                if self.width_basis.is_some() {
+                    // A narrower strip can leave the previous viewport outside
+                    // the valid range after a move, join or display removal.
+                    *offset = offset.clamp(g.bounds.0, g.bounds.1);
+                }
                 // A rebase can leave the previous inset on a column that now fills the view.
                 if let [column] = g.columns.as_slice()
                     && column.width == g.tiling.size.width
@@ -1494,6 +1529,7 @@ impl ScrollingLayoutSystem {
             arrangement: state.arrangement.clone(),
             camera,
             geometry: None,
+            width_basis: state.width_basis,
         };
         fallback.prepare_geometry(
             &self.settings,
@@ -2680,6 +2716,74 @@ pub(crate) mod tests {
                     .changed()
             );
         }
+    }
+
+    fn adaptive(count: u32) -> Fixture {
+        use crate::common::config::ScrollingWidthRule;
+        let mut f = Fixture::new(count);
+        let mut settings = f.system.settings.clone();
+        settings.expand_single_column = true;
+        settings.adaptive_widths = vec![
+            ScrollingWidthRule { min_display_width: 2700, columns: 3, overflow_preview: 0.02 },
+            ScrollingWidthRule { min_display_width: 0, columns: 2, overflow_preview: 0.02 },
+        ];
+        f.system.update_settings(&settings);
+        f
+    }
+
+    #[test]
+    fn adaptive_widths_reflow_on_display_change_and_clear_stale_insets() {
+        for count in 1..=5 {
+            let mut f = adaptive(count);
+            f.gaps.inner.horizontal = 8.0;
+            f.select(count);
+            for (width, slots) in [(1800., 2), (3440., 3), (2699., 2), (2700., 3), (1800., 2)] {
+                f.screen.size.width = width;
+                f.prepare();
+                f.system.finish_viewport(f.layout);
+                let ratio = if count > slots { 0.98 / slots as f64 } else { 1.0 / count as f64 };
+                for (_, frame) in f.frames() {
+                    assert!((frame.size.width - ((width + 8.0) * ratio - 8.0)).abs() <= 1.0, "{count} {width} {frame:?}");
+                }
+                if count <= slots {
+                    assert!(f.frame(1).min().x.abs() < 0.01);
+                }
+                assert!(f.frame(count).max().x <= width + 1.0);
+                assert_eq!(f.selected(), Some(wid(count)));
+            }
+        }
+    }
+
+    #[test]
+    fn adaptive_widths_count_active_columns_not_rows() {
+        let mut f = adaptive(3);
+        assert_eq!(f.frame(1).size.width, 490.);
+        f.drop(3, 2, WindowDropAction::Stack);
+        assert_eq!(f.frame(2).size.width, 500.);
+        assert_eq!(f.frame(3).size.width, 500.);
+        assert!(f.system.set_window_participation(wid(1), false));
+        assert_eq!(f.frame(2).size.width, 1000.);
+        assert!(f.system.set_window_participation(wid(1), true));
+        assert_eq!(f.frame(1).size.width, 500.);
+    }
+
+    #[test]
+    fn adaptive_widths_preserve_manual_adjustments_until_distribution_changes() {
+        let mut f = adaptive(3);
+        f.system.edit(f.layout, LayoutEdit::Resize {
+            amount: 0.1,
+            orientation: ResizeOrientation::Horizontal,
+        }).discard();
+        f.select(2);
+        assert!((f.frame(1).size.width - 590.).abs() < 0.01);
+        f.screen.size.width = 3000.;
+        assert!((f.frame(1).size.width - 1000.).abs() < 0.01);
+        let mut settings = f.system.settings.clone();
+        settings.adaptive_widths[0].columns = 0;
+        assert!(!settings.validate().is_empty());
+        settings.adaptive_widths[0].columns = 3;
+        settings.adaptive_widths[0].overflow_preview = 1.;
+        assert!(!settings.validate().is_empty());
     }
 
     #[test]

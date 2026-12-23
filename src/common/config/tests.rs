@@ -1375,3 +1375,24 @@ fn replacing_shortcuts_is_atomic_and_scoped_to_the_reviewed_mode() {
     assert_eq!(reopened.keys, source.keys);
     assert_eq!(reopened.binding_modes, source.binding_modes);
 }
+
+#[test]
+fn lab_overlay_is_runtime_only_and_replaces_shortcut_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let base = "[settings]\nanimate = false\n[keys]\nLeft = { move_focus = 'left' }\n";
+    let extra = "[settings.layout]\nfocus_include_floating = true\n[keys]\nLeft = { move_node = 'left' }\n";
+    std::fs::write(&path, base).unwrap();
+    let plain = Config::read(&path).unwrap();
+    std::fs::write(dir.path().join("lab.toml"), extra).unwrap();
+    let config = Config::read(&path).unwrap();
+    assert!(config.settings.layout.focus_include_floating);
+    assert!(!config.settings.animate);
+    assert!(config.keys != plain.keys);
+    let (mut doc, _) = ConfigDocument::load_layered(base, Some(extra.into())).unwrap();
+    let changed = doc.set("settings.animate", &serde_json::json!(true)).unwrap();
+    assert!(changed.settings.animate && changed.settings.layout.focus_include_floating);
+    doc.save(&path).unwrap();
+    let saved = std::fs::read_to_string(path).unwrap();
+    assert!(saved.contains("move_focus") && !saved.contains("focus_include_floating"));
+}

@@ -137,6 +137,13 @@ new_window_placement = "master"
 
 # these settings only apply when layout mode == "scrolling"
 [settings.layout.scrolling]
+# Optional display breakpoints in logical points. Count active columns, not rows.
+# The largest matching minimum wins. The preview reserves a fraction of the
+# strip only on overflow. Existing minimum and maximum width limits still apply.
+# adaptive_widths = [
+#   { min_display_width = 0, columns = 2, overflow_preview = 0.02 },
+#   { min_display_width = 2700, columns = 3, overflow_preview = 0.02 },
+# ]
 # width of the active column (0..1 of screen width)
 column_width_ratio = 0.7
 # Keep each window's current width when it enters scrolling layout (default: true).

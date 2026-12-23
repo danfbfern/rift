@@ -234,11 +234,6 @@ def main():
             raise RuntimeError("Cannot verify requested manager")
         if old != target:
             print(describe(target))
-        if target == "lab" and os.getenv("RIFT_LAB_NATIVE_FOCUS") == "1":
-            from focus import configure
-            configure(True)
-            print("Native arrow focus enabled")
-
 
 
 if __name__ == "__main__":

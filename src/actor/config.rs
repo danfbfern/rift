@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, info};
 
 use crate::actor::{self, reactor};
-use crate::common::config::{Config, ConfigCommand, ConfigDocument, ConfigSource, MAX_WORKSPACES};
+use crate::common::config::{lab_overrides, Config, ConfigCommand, ConfigDocument, ConfigSource, MAX_WORKSPACES};
 use crate::model::broadcast::{BroadcastEvent, BroadcastSender};
 
 pub type Sender = actor::Sender<Event>;
@@ -87,7 +87,9 @@ impl ConfigActor {
             None
         });
         // An unreadable startup file stays unknown, so later saves refuse to replace it.
-        let (document, disk) = match disk.as_deref().map(ConfigDocument::parse) {
+        let (document, disk) = match disk.as_deref().map(|text| {
+            ConfigDocument::load_layered(text, lab_overrides(&config_path)?).map(|pair| pair.0)
+        }) {
             Some(Ok(document)) => (document, disk),
             Some(Err(error)) => {
                 tracing::warn!(%error, "Config file changed before the config actor started");
@@ -213,7 +215,11 @@ impl ConfigActor {
 
     /// Adopts a newer valid file so callers resynchronize; an invalid file is left untouched.
     fn reject_stale(&mut self, text: String) -> String {
-        match ConfigDocument::load(&text) {
+        let extra = match lab_overrides(&self.config_path) {
+            Ok(extra) => extra,
+            Err(error) => return error.to_string(),
+        };
+        match ConfigDocument::load_layered(&text, extra) {
             Ok((document, config)) => {
                 self.document = document;
                 self.config = config;
@@ -247,11 +253,15 @@ impl ConfigActor {
                     .map_err(|e| e.to_string())?
                     .ok_or("Config file not found")?;
                 // The watcher also reports Rift's own saves; unchanged files publish nothing.
-                if self.disk.as_ref() == Some(&text) && self.document.to_string() == text {
+                let extra = lab_overrides(&self.config_path).map_err(|error| error.to_string())?;
+                if self.disk.as_ref() == Some(&text)
+                    && self.document.to_string() == text
+                    && self.document.overlay() == extra.as_deref()
+                {
                     return Ok(());
                 }
                 (self.document, self.config) =
-                    ConfigDocument::load(&text).map_err(|error| error.to_string())?;
+                    ConfigDocument::load_layered(&text, extra).map_err(|error| error.to_string())?;
                 self.disk = Some(text);
             }
             ConfigCommand::Set { key, value } => {

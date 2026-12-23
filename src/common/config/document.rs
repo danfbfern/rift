@@ -11,11 +11,14 @@ use super::{Config, ConfigSource};
 #[derive(Clone)]
 pub struct ConfigDocument {
     document: DocumentMut,
+    // Keep the editable base separate. Only the runtime view receives overrides.
+    overlay: Option<String>,
 }
 
 impl Default for ConfigDocument {
     fn default() -> Self {
         Self {
+            overlay: None,
             document: include_str!("../../../rift.default.toml").parse().unwrap(),
         }
     }
@@ -38,7 +41,7 @@ impl ConfigDocument {
     /// Parse and validate once, returning the runtime config alongside the document.
     pub fn load(text: &str) -> anyhow::Result<(Self, Config)> {
         let config = Config::parse_validated(text)?;
-        Ok((Self { document: text.parse()? }, config))
+        Ok((Self { document: text.parse()?, overlay: None }, config))
     }
 
     pub fn read(path: &Path) -> anyhow::Result<Self> {
@@ -49,7 +52,40 @@ impl ConfigDocument {
         Ok(parse_config_file(&self.to_string())?)
     }
 
-    pub fn runtime(&self) -> anyhow::Result<Config> { Config::parse_validated(&self.to_string()) }
+    pub(crate) fn load_layered(text: &str, overlay: Option<String>) -> anyhow::Result<(Self, Config)> {
+        let (mut document, mut config) = Self::load(text)?;
+        if overlay.is_some() {
+            document.overlay = overlay;
+            config = document.runtime()?;
+        }
+        Ok((document, config))
+    }
+
+    pub(crate) fn overlay(&self) -> Option<&str> { self.overlay.as_deref() }
+
+    pub fn runtime(&self) -> anyhow::Result<Config> {
+        let Some(text) = &self.overlay else {
+            return Config::parse_validated(&self.to_string());
+        };
+        // Recurse through sections. Replace arrays and inline values (including
+        // shortcut commands) as a unit so incompatible variants never combine.
+        fn merge(base: &mut Table, overrides: &Table) {
+            for (key, value) in overrides.iter() {
+                if let (Some(table), Some(extra)) = (
+                    base.get_mut(key).and_then(Item::as_table_mut),
+                    value.as_table(),
+                ) {
+                    merge(table, extra);
+                } else {
+                    base.insert(key, value.clone());
+                }
+            }
+        }
+        let mut effective = self.document.clone();
+        let overrides = text.parse::<DocumentMut>()?;
+        merge(effective.as_table_mut(), overrides.as_table());
+        Config::parse_validated(&effective.to_string())
+    }
 
     /// Transactional typed edits, including map insertion/removal and ordered rule lists.
     /// Only semantic differences are patched; omitted defaults remain omitted.

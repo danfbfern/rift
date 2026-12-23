@@ -13,7 +13,7 @@ Run these commands from the checkout. Use macOS with Python 3.9+, Xcode command 
 | `rift-lab switch lab` | Select Lab directly, including from scripts |
 | `rift-lab switch brew` | Select Homebrew directly |
 | `rift-lab build` | Build and sign the optimized manager in ~/Applications and check its Accessibility grant |
-| `rift-lab benchmark-focus` | Compare native and companion arrow focus with temporary windows on M |
+| `rift-lab benchmark-focus` | Measure native arrow focus with temporary windows on M |
 | `./rift-lab benchmark --pairs 5 --workspace M` | Measure the current manager with riftx |
 
 Use `rift-lab switch brew` before rebuilding a live Lab manager. Direct selection leaves an already active target in place. Launch the manager through the switcher. Avoid automatic relaunch services. The switcher serializes its commands, checks the signed Lab manager with a short-lived permission probe, saves and exits the old manager, checks for a fresh snapshot, and launches with `--restore`. It keeps a copy under `~/.rift/lab-before-<destination>.ron`. If launch fails with no manager present it tries the prior app. Run `rift-lab version` if interrupted. An unresponsive process requires manual attention. A switch may briefly reveal workspaces while repairing changed display assignments. The switcher reselects the previously active workspaces if the display set is unchanged.
@@ -24,9 +24,9 @@ Run `python3 -B lab/test_manager.py` for lifecycle tests. For a global command, 
 
 The contribution branch adds two optional settings under `[settings.layout]`. Both default to false. With `focus_include_floating = true`, Right moves past the last tile into a stable list of managed panels in this workspace. Left reverses direction. With `focus_wrap = false` movement stops at both ends. Wrapping only applies to this mixed navigation or to panels alone. Up and Down retain native row navigation. The separate Lab setting `focus_lock_fullscreen` guards Scrolling until fullscreen ends, unless exit-on-focus is enabled.
 
-For the shared Homebrew setup, keep the four Ctrl+Alt+Cmd arrow bindings pointing at riftx on disk. Set `export RIFT_LAB_NATIVE_FOCUS=1` in the ignored `target/local.sh`. Running `rift-lab switch lab` applies the native bindings and fullscreen lock in memory. It also works when Lab is already running. A direct app launch or configuration reload can restore the disk bindings. Reapply with the same command. Avoid saving the runtime overlay to the shared TOML, since Homebrew 0.9.4 does not recognize these options. Homebrew continues to use the companion. Run `python3 -B lab/test_focus.py` for overlay tests.
+Both managers use native move_focus bindings in config.toml. Lab optionally reads lab.toml from the same directory on startup and reload. Put only differences there. TOML sections merge recursively and arrays and inline values replace the corresponding base values. Settings and config saves edit the base only. Overrides win until removed. Alternative filenames passed with --config are standalone.
 
-The focus benchmark requires an empty Scrolling workspace M, riftx on PATH, and permission to post keyboard events. Leave focus alone during the run. Two resizable and two fixed-size temporary windows run as separate processes. Each block warms up once before five measured traversals in both directions. The order is companion, native, native, companion. The Swift probe times shortcut injection to macOS reporting the expected foreground app. The harness independently verifies Rift focus and checks both endpoints, joined rows and fullscreen. This measures cross-app focus latency. Same-process windows and rendered frame timing require separate tests.
+The native focus benchmark requires an empty Scrolling workspace M and permission to post keyboard events. It uses two resizable and two fixed-size temporary windows, checks each edge, joined rows and fullscreen, and times keyboard events to foreground application changes. The historical companion comparison below predates its retirement.
 
 ### Focus results on Lab ff7a2d2
 

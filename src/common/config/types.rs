@@ -1560,6 +1560,16 @@ pub struct LayoutSettings {
     pub scrolling: ScrollingLayoutSettings,
 }
 
+/// A breakpoint in logical display points. The highest matching minimum wins.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct ScrollingWidthRule {
+    pub min_display_width: u32,
+    pub columns: usize,
+    #[serde(default)]
+    pub overflow_preview: f64,
+}
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ConfigSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScrollingLayoutSettings {
@@ -1583,6 +1593,10 @@ pub struct ScrollingLayoutSettings {
         aliases = "column width sizing percentages tiling"
     )]
     pub column_width_ratio: f64,
+    /// Optional column counts and overflow previews by display width.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[setting(ignore)]
+    pub adaptive_widths: Vec<ScrollingWidthRule>,
     /// Proportional column widths cycled in configured order.
     #[serde(default = "default_scrolling_preset_column_widths")]
     #[setting(
@@ -1647,6 +1661,7 @@ impl Default for ScrollingLayoutSettings {
             base: BaseLayoutSettings::default(),
             animate: Some(true),
             column_width_ratio: default_scrolling_column_width_ratio(),
+            adaptive_widths: Vec::new(),
             preset_column_widths: default_scrolling_preset_column_widths(),
             preserve_window_sizes: true,
             expand_single_column: false,
@@ -2012,6 +2027,19 @@ impl ScrollingLayoutSettings {
 
     pub fn validate(&self) -> Vec<String> {
         let mut issues = Vec::new();
+        for (index, rule) in self.adaptive_widths.iter().enumerate() {
+            if rule.columns == 0 || !(0.0..1.0).contains(&rule.overflow_preview) {
+                issues.push(format!(
+                    "layout.scrolling.adaptive_widths[{index}] requires positive columns and 0 <= overflow_preview < 1"
+                ));
+            }
+            if self.adaptive_widths[..index]
+                .iter()
+                .any(|r| r.min_display_width == rule.min_display_width)
+            {
+                issues.push(format!("Duplicate scrolling breakpoint at {}", rule.min_display_width));
+            }
+        }
         Self::validate_widths("layout.scrolling", self.widths_for_display(None), &mut issues);
         for uuid in self.per_display.keys() {
             Self::validate_widths(
