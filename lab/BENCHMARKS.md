@@ -85,3 +85,27 @@ Compared the signed fadafe6 build with the same engine plus a local change to di
 | Ultrawide shrink first | 31.35 | 39.0 | 26 | 110.7 | 20 |
 
 The mean includes zero for trials with no overlap. Extra gaps are relative to the initial spacing. All 160 actions retained focus and had no final intersection. All balance operations restored the initial widths. Across both displays the median rose from 29.3 to 30.5 ms. The change was discarded because the MacBook regressed. Dispatch order cannot ensure completion order across applications. These are sampled WindowServer bounds and do not measure displayed frames. A future trial should measure time spent overlapping and compare rendered frames before introducing any waits.
+
+## Independent scrolling widths
+
+Compared signed release builds 2300157 (same tree as deef433) and 93e8482. Used the native resize benchmark with empty workspace N on the 1800-point laptop and 3 on the 3440-point ultrawide. Run the following from the Lab checkout once per build after compilation finishes.
+
+```sh
+PYTHONPATH=lab python3 -B -c 'from resize_benchmark import measure; measure("native","N",2,10); measure("native","3",3,10)'
+```
+
+Ten cycles of Grow, Shrink, next preset and Balance per screen, targeting the second column. Timings in milliseconds run from dispatch to last sampled WindowServer bounds change. The two versions intentionally produce different widths. The older build ran first. Small differences can reflect scheduling and sampling noise.
+
+| Workload | Previous median | Independent median | Previous p95 | Independent p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Laptop, two columns | 27.95 | 27.55 | 32.6 | 33.5 |
+| Ultrawide, three columns | 30.25 | 28.55 | 37.7 | 33.9 |
+| Grow | 29.55 | 29.70 | 33.5 | 33.5 |
+| Shrink | 29.35 | 25.55 | 34.7 | 33.4 |
+| Preset | 28.30 | 27.80 | 33.9 | 31.5 |
+| Balance | 28.55 | 27.85 | 35.4 | 33.9 |
+| All 80 actions | 29.20 | 27.80 | 35.4 | 33.9 |
+
+Both runs retained focus, ended with zero overlaps and restored default widths on all 20 Balance commands. Temporary intersections occurred in 48 versus 25 actions. Temporary excess gaps above one point occurred in 24 actions on each build. These samples do not establish which intermediate frames appeared on screen.
+
+On the ultrawide, W changed three 1136-point columns to 1136, 1708 and 1136 points. The previous build shrank both peers to 850 points. On the laptop, Grow preserved the first column at 894 points while expanding the second to 984.
