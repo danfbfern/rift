@@ -93,6 +93,8 @@ A new Mac can automate clone, build, signing with an existing identity, verifica
 
 ## Fork workflow
 
+Push topic branches to the fork and open PRs against lab. Leave review and merging to the owner. For dotfiles, push directly to main in a small number of cohesive commits. Keep local experiments and unrelated changes out of both histories.
+
 1. Keep `main` aligned with upstream. Use `lab` for the daily build. Start fork-only work on a topic branch from `lab`. For general fixes, keep a clean branch based on the upstream snapshot and cherry-pick the general changes onto a Lab integration branch.
 2. Open the integration PR explicitly against **danfbfern/rift**, base **lab**. Check the destination before submitting. Include the problem, reproduction, tests, benchmark comparison where relevant, and any rollback or configuration notes.
 3. Squash merge one independently reversible change per PR. Include its tests, documentation and benchmark results. Keep unrelated fixes separate. Use a descriptive conventional commit title. Revert the squash commit to roll back that feature.
