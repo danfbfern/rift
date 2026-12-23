@@ -179,6 +179,7 @@ impl Config {
                 binding_sets.insert(0, ("default".to_string(), c.keys));
 
                 let mut binding_mode_specs = Vec::with_capacity(binding_sets.len());
+                let held = c.settings.held_bindings().map_err(anyhow::Error::msg)?;
                 let mut keys = Vec::new();
                 let mode_names: HashSet<String> =
                     binding_sets.iter().map(|(name, _)| name.clone()).collect();
@@ -198,6 +199,9 @@ impl Config {
                                     "Shortcut `{key}` conflicts with another binding in keymap `{mode}`"
                                 );
                             }
+                        }
+                        if held.iter().any(|(source, _)| *source == hotkey.key_code) {
+                            bail!("Shortcut `{key}` in `{mode}` uses a reserved held modifier key");
                         }
                         validate_binding_command(&cmd, &key, &mode, &mode_names)?;
                         if mode == "default" {

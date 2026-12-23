@@ -150,6 +150,7 @@ struct State {
     focus_follows_mouse_enabled: bool,
     disable_hotkey_active: bool,
     low_power_mode: bool,
+    held_bindings: Vec<(KeyCode, Modifiers)>,
     pressed_keys: HashSet<KeyCode>,
     current_flags: CGEventFlags,
     screen_spaces: Vec<(CGRect, SpaceId)>,
@@ -172,6 +173,7 @@ impl Default for State {
             focus_follows_mouse_enabled: true,
             disable_hotkey_active: false,
             low_power_mode: power::is_low_power_mode_enabled(),
+            held_bindings: Vec::new(),
             pressed_keys: HashSet::with_capacity_and_hasher(256, Default::default()),
             current_flags: CGEventFlags::empty(),
             screen_spaces: Vec::new(),
@@ -249,7 +251,8 @@ impl Input {
                         && state.focus_follows_mouse_enabled)))
                 || self.mission_control_active.get(),
             state.event_processing_enabled && state.mouse_hides_on_focus,
-            keyed_disable || (self.activate_on_hotkey_release.get() && hotkeys_enabled),
+            keyed_disable || !state.held_bindings.is_empty()
+                || (self.activate_on_hotkey_release.get() && hotkeys_enabled),
         );
         mask |= 1u64 << CGEventType::LeftMouseDown.0;
         // AX can acquire a drag before optional input processing is enabled.
@@ -408,6 +411,7 @@ impl Input {
             .clone()
             .and_then(|spec| spec.to_hotkey());
         let mut state = State::default();
+        state.held_bindings = config.settings.held_bindings().unwrap_or_default();
         state.mouse_hides_on_focus = config.settings.mouse_hides_on_focus;
         state.focus_follows_mouse_config_enabled = config.settings.focus_follows_mouse;
         state.mouse_features_enabled = config.settings.drag_drop.enabled;
@@ -686,6 +690,12 @@ impl Input {
                 }
             }
             Request::ConfigUpdated(new_config) => {
+                let bindings = new_config.settings.held_bindings().unwrap_or_default();
+                if bindings != state.held_bindings {
+                    for (key, _) in std::mem::replace(&mut state.held_bindings, bindings) {
+                        state.note_key_up(key);
+                    }
+                }
                 self.rebuild_overview_keys(&new_config.settings.ui.mission_control);
                 self.activate_on_hotkey_release
                     .set(new_config.settings.ui.mission_control.activate_on_hotkey_release);
@@ -1226,6 +1236,16 @@ impl Input {
         }
 
         if let Some(key_code) = key_code_opt {
+            if self.hotkeys_active.get()
+                && state.held_bindings.iter().any(|(key, _)| *key == key_code)
+            {
+                match event_type {
+                    CGEventType::KeyDown => state.note_key_down(key_code),
+                    CGEventType::KeyUp => state.note_key_up(key_code),
+                    _ => return true,
+                }
+                return false;
+            }
             match event_type {
                 CGEventType::KeyDown => {
                     if self
@@ -1248,10 +1268,15 @@ impl Input {
             use super::mission_control::{Event as OverviewEvent, Input as OverviewInput};
             let overview_active = self.mission_control_active.get();
             if let Some(key_code) = key_code_opt {
-                let hotkey = Hotkey::new(
-                    modifiers_from_flags_with_keys(state.current_flags, &state.pressed_keys),
-                    key_code,
-                );
+                // Resolve only the shortcut. Never synthesize modifiers or change
+                // the event delivered to other applications on an unmatched key.
+                let mut mods = modifiers_from_flags_with_keys(state.current_flags, &state.pressed_keys);
+                for (key, held) in &state.held_bindings {
+                    if state.pressed_keys.contains(key) {
+                        mods.insert(*held);
+                    }
+                }
+                let hotkey = Hotkey::new(mods, key_code);
                 if overview_active && let Some(command) = self.overview_keys.borrow().get(&hotkey) {
                     self.send_overview(OverviewEvent::Input(match command {
                         OverviewCommand::ZoomIn => OverviewInput::ZoomStep(1),
@@ -2664,6 +2689,50 @@ mod tests {
             matches!(events.try_recv().unwrap().1, Event::BindingModeChanged { mode } if mode == "default")
         );
         assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn held_modifiers_match_repeated_arrows_and_clear_on_release_or_tap_reset() {
+        let (input, mut wm, _) = input();
+        let config = Config::parse_validated(r#"
+            [settings.held_modifiers]
+            F18 = "Ctrl + Alt + Cmd"
+            [keys]
+            "Ctrl + Alt + Cmd + Right" = "reload_config"
+        "#).unwrap();
+        input.state.borrow_mut().held_bindings = config.settings.held_bindings().unwrap();
+        input.install_binding_specs(config.binding_mode_specs);
+        input.hotkeys_active.set(true);
+        input.rebuild_binding_maps();
+        assert_ne!(input.desired_event_mask() & (1u64 << CGEventType::KeyUp.0), 0);
+        let key = |code, down| {
+            let e = CGEvent::new_keyboard_event(None, code, down).unwrap();
+            CGEvent::set_flags(Some(&e), CGEventFlags::empty());
+            input.on_event(if down { CGEventType::KeyDown } else { CGEventType::KeyUp }, &e, None)
+        };
+        assert!(key(124, true));
+        assert!(!key(79, true));
+        for _ in 0..30 {
+            assert!(!key(124, true));
+            assert!(wm.try_recv().is_ok());
+            assert!(key(124, false));
+            assert!(key(123, true));
+        }
+        assert!(!key(79, false));
+        assert!(key(124, true));
+        assert!(!key(79, true));
+        input.state.borrow_mut().reconcile_after_event_tap_reenabled(CGEventFlags::empty());
+        assert!(key(124, true));
+        assert!(Config::parse_validated(r#"
+            [settings.held_modifiers]
+            F18 = "Ctrl"
+            [keys]
+            "F18" = "reload_config"
+        "#).is_err());
+        for bad in ["A = 'Cmd'", "F18 = 'A'", "F18 = 'Cmd'\nf18 = 'Alt'"] {
+            let text = format!("[settings.held_modifiers]\n{bad}\n[keys]");
+            assert!(Config::parse_validated(&text).is_err());
+        }
     }
 
     #[test]
