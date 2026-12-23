@@ -1,6 +1,53 @@
 # Rift Lab
 
-Keep the Homebrew app and companion as the daily setup. The original baseline was v0.9.2. The current lab baseline is v0.9.4. The lab executable only checks Accessibility and exits before parsing configuration, starting IPC or managing any windows. No window manager switch is needed for this test.
+Homebrew Rift is the fallback for the signed Lab manager. Both use the same local config, companion and layout snapshot. Use compatible versions and settings. The original permission experiment remains a separate probe-only build.
+
+## Switching managers
+
+Run these commands from the checkout. Use macOS with Python 3.9+, Xcode command line tools, Rust stable, and the Homebrew CLI on PATH. Set `RIFT_LAB_IDENTITY` to an Apple Development identity for builds. Set `RIFT_BREW_APP` if the official app is outside `~/Applications/Rift.app`. Optional machine-specific exports can go in the ignored `target/local.sh`.
+
+| Command | Result |
+| --- | --- |
+| `rift-lab version` | Show the active build and its binary version without switching |
+| `rift-lab switch` | Show both builds and ask before switching. Enter keeps the current one. When idle, choose lab or brew |
+| `rift-lab switch lab` | Select Lab directly, including from scripts |
+| `rift-lab switch brew` | Select Homebrew directly |
+| `rift-lab build` | Build and sign the optimized manager in ~/Applications and check its Accessibility grant |
+| `./rift-lab benchmark --pairs 5 --workspace M` | Measure the current manager with riftx |
+
+Use `rift-lab switch brew` before rebuilding a live Lab manager. Direct selection leaves an already active target in place. Launch the manager through the switcher. Avoid automatic relaunch services. The switcher serializes its commands, checks the signed Lab manager with a short-lived permission probe, saves and exits the old manager, checks for a fresh snapshot, and launches with `--restore`. It keeps a copy under `~/.rift/lab-before-<destination>.ron`. If launch fails with no manager present it tries the prior app. Run `rift-lab version` if interrupted. An unresponsive process requires manual attention. A switch may briefly reveal workspaces while repairing changed display assignments. The switcher reselects the previously active workspaces if the display set is unchanged.
+
+Run `python3 -B lab/test_manager.py` for lifecycle tests. For a global command, link the launcher with `ln -s "$PWD/rift-lab" /opt/homebrew/bin/rift-lab` from the checkout on Apple Silicon.
+
+## Transfer baseline
+
+Use two displays of different widths and an empty Scrolling workspace. Leave focus alone during measurement. The test creates three temporary resizable windows and focuses the middle one before each move. It samples WindowServer bounds together for at least 650 ms, reports the last observed geometry change, transient and final overlap, missed samples and focus retention. It closes the test windows and reselects the previous active workspaces. Save stdout outside the repo to compare runs. The small default sample gives a rough median and a p95 equal to the slowest sample. These measurements include the companion and sampling overhead. They do not measure rendered content or physical hotplug.
+
+### First paired 0.9.4 baseline
+
+Five round trips per build after compilation finished. Both ran the same companion and config. Values are milliseconds to the last observed geometry change. Overlap counts include transient samples.
+
+| Manager | Destination width | Median | p95 | Trials with overlap |
+| --- | ---: | ---: | ---: | ---: |
+| Homebrew | 3440 | 70.4 | 86.7 | 0/5 |
+| Lab | 3440 | 58.8 | 69.7 | 1/5 |
+| Homebrew | 1800 | 137.6 | 174.8 | 4/5 |
+| Lab | 1800 | 156.9 | 169.7 | 4/5 |
+
+All 20 transfers retained focus and ended without overlap. Homebrew ran first. Repeat with alternating order and more trials before drawing performance conclusions. Next isolate the native path from companion corrections. Treat a display unplug as a separate scenario.
+
+### Larger 0.9.4 comparison
+
+Four blocks of ten round trips, ordered Lab, Homebrew, Homebrew, Lab. Both used the same companion and three temporary columns with the middle one focused. Each row covers 20 transfers. The p95 is the second slowest observation.
+
+| Manager | Destination width | Median ms | p95 ms | Brief overlap |
+| --- | ---: | ---: | ---: | ---: |
+| Homebrew | 3440 | 60.0 | 66.9 | 1/20 |
+| Lab | 3440 | 62.0 | 67.8 | 2/20 |
+| Homebrew | 1800 | 155.85 | 209.0 | 9/20 |
+| Lab | 1800 | 141.55 | 183.8 | 13/20 |
+
+All 80 transfers ended with expected focus and no overlap. Two Homebrew focus interruptions were logged during resizing in the second block. The check verifies final focus and overlap, not exact final widths. The earlier smaller sample ranked the managers differently on both displays. Prioritize transient overlap on the narrower display and record width errors and interruptions per trial in future runs.
 
 ## Local commands
 
@@ -50,9 +97,21 @@ cargo +stable test --locked --lib
 cargo +stable run --locked --example lab_validate -- "$HOME/.config/rift/config.toml"
 ```
 
-The v0.9.4 trial passed 839 library tests with two native image tests ignored. The live TOML validated. Physical display transitions and frame timings still need a separate trial. Never run two managers simultaneously. Keep the official version as the daily driver until a measured issue justifies changing it.
+The v0.9.4 trial passed 839 library tests with two native image tests ignored. The live TOML validated. Physical display transitions and frame timings still need a separate trial. Never run two managers simultaneously. Keep the official version available for comparisons.
 
-Use the lab branch for experiments. Everything pushed here is public. Reproduce each proposed bug on a clean upstream revision with the companion disabled, add a failing test, and keep the fix in one independent commit. Isolate personal sizing policies in the companion or opt-in settings. For an approved public contribution, branch off upstream/main in a separate worktree and cherry-pick only the reviewed fix and test onto that branch. Push the topic branch to origin and compare against upstream/main. Inspect the complete diff before submitting a PR. Never use lab as the PR source. Drop duplicate patches after merging a release that includes them.
+### Design and review for every change
+
+- Start from the behaviour and its owner. Trace a command to the code that decides the result, inspect nearby tests and follow that subsystem’s conventions. Ask where the code would live if this fork disappeared tomorrow.
+- Prefer an edit at the existing decision point for a small policy change. Extract a module when it owns a coherent algorithm with a clear interface and independent tests. Use Git branches and commits to separate changes. A lower chance of a merge conflict alone is insufficient reason for another abstraction.
+- Keep current defaults, document opt-in behaviour and test both paths. For bug fixes, demonstrate the failing case on an unmodified build first. Check the smallest affected test suite, the library suite, formatting of touched code, and the final diff. Include measurements for performance claims.
+- For example, directional focus belongs in the layout engine’s existing `move_focus_internal` flow. Reuse its focus commit path, fullscreen checks and workspace filtering. Test both ends, mixed windows, panels alone, joined rows, stacked containers, other displays and the unchanged default. Keep workspace cycling and Mission Control independent. A new accordion geometry algorithm could justify its own module.
+- Keep local scripts in `lab/` and personal preferences in dotfiles. Avoid unconditional user-specific rules in the engine. Apply the same tests and review to changes that will only live on Lab.
+
+### Selecting commits for upstream
+
+For an intended contribution, start a clean worktree from a freshly fetched `upstream/main` and develop the general change there. For example, run `git fetch upstream main` then `git worktree add -b pr/focus ../rift-pr-focus upstream/main`. Test with the relevant companion override disabled. Cherry-pick the tested commit onto Lab to try it alongside local customizations. Keep local wiring in a separate commit. Review the clean branch against upstream before proposing a PR.
+
+For an experiment already on Lab, re-evaluate the implementation against the current upstream tree. If the design depends on Lab code or puts logic in the wrong subsystem, port the regression test and reimplement the fix in its natural location. A clean cherry-pick only establishes that Git could apply the patch. Everything pushed to the fork is public.
 
 Run `./rift-lab prepare-pr TOPIC COMMIT` from the Lab checkout to fetch upstream main and cherry-pick one selected Lab commit into a sibling worktree at `../rift-pr-TOPIC` on branch `pr/TOPIC`. Use a short lowercase topic such as `viewport-fix`. The command leaves the Lab checkout in place and publishes nothing. If a cherry-pick conflicts, resolve it or run `git cherry-pick --abort` inside the new worktree. Review `git diff upstream/main...HEAD` there and run the relevant tests before pushing.
 

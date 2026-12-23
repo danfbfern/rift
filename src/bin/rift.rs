@@ -119,6 +119,10 @@ fn main() {
         return;
     }
 
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--lab-probe")) {
+        println!("manager accessibility={}", rift_wm::sys::accessibility::ax_is_trusted());
+        return;
+    }
     let entry = rift_wm::ui::settings::timing::start();
     let opt = Cli::parse();
 

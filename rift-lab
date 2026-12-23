@@ -1,8 +1,10 @@
 #!/bin/bash
-# Project-local commands. No install or changes to the running window manager.
+# The manager commands are serialized and use explicit app paths.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$(realpath "$0")")"
+if [[ -f target/local.sh ]]; then source target/local.sh; fi
 case "${1:-help}" in
+    build|version|switch|benchmark) exec python3 -B lab/manager.py "$@" ;;
     check) exec ./lab/probe.sh --check ;;
     probe) exec ./lab/probe.sh "${2:?Specify a positive build number}" ;;
     retention) exec ./lab/retention.sh ;;
@@ -28,6 +30,6 @@ case "${1:-help}" in
         git -C "$dir" diff --stat "$base" HEAD
         echo "Review and test in $dir before pushing."
         ;;
-    help|-h|--help) echo 'Usage: ./rift-lab {check|probe NUMBER|retention|test|validate [FILE]|merge-check TAG|prepare-pr TOPIC COMMIT}' ;;
+    help|-h|--help) echo 'Usage: rift-lab {build|version|switch [lab|brew]|benchmark|check|probe NUMBER|retention|test|validate [FILE]|merge-check TAG|prepare-pr TOPIC COMMIT}' ;;
     *) echo 'Unknown command. Run ./rift-lab help.' >&2; exit 2 ;;
 esac
