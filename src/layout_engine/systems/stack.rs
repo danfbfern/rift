@@ -213,6 +213,16 @@ impl Default for StackLayoutSystem {
 }
 
 impl StackLayoutSystem {
+    pub(super) fn exit_outside_focus(&mut self, layout: LayoutId, target: WindowId) -> bool {
+        let mut changed = false;
+        for member in &mut self.layouts[layout].members {
+            if member.window != target && !self.inactive.contains(&member.window) {
+                changed |= super::exit_fullscreen_mode(&mut member.fullscreen, &mut member.within_gaps);
+            }
+        }
+        changed
+    }
+
     pub fn new(orientation: StackDefaultOrientation) -> Self {
         Self::new_with_insertion_point(orientation, WindowInsertionPoint::default())
     }
@@ -943,6 +953,20 @@ mod tests {
             assert_ne!(reused, removed);
             assert_ne!(restored.container_tree(new_layout).node_id, expected.node_id);
         }
+    }
+
+    #[test]
+    fn focusing_a_member_preserves_fullscreen_on_the_stack() {
+        let mut system = StackLayoutSystem::default();
+        let layout = system.create_layout();
+        for window in [w(1), w(2)] {
+            system.add_window_after_selection(layout, window);
+        }
+        assert!(system.focus(layout, Focus::Ascend).handled);
+        system.edit(layout, LayoutEdit::Fullscreen { within_gaps: false }).discard();
+        assert!(system.focus(layout, Focus::Select(w(1))).handled);
+        assert!(!system.exit_outside_focus(layout, w(1)));
+        assert!(system.has_any_fullscreen_node(layout));
     }
 
     #[test]
