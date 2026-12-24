@@ -16559,3 +16559,34 @@ fn next_workspace_display_wraps_and_skips_unavailable_targets() {
     reactor.space_state.screens.truncate(1);
     assert!(reactor.next_workspace_display(a).is_none());
 }
+
+#[test]
+fn next_display_shortcut_round_trips_empty_desktops() {
+    let _guard = DesktopFocusTestGuard::new(true);
+    let (mut reactor, left, right) = display_focus_context();
+    for target in [right, left] {
+        reactor.handle_event(Event::Command(Command::Reactor(
+            ReactorCommand::MoveMouseToDisplay(DisplaySelector::Uuid("next".into())),
+        )));
+        assert_eq!(reactor.raw_command_space(), Some(target));
+    }
+}
+
+#[test]
+fn layout_pair_shortcut_only_switches_the_active_workspace() {
+    let (mut reactor, left, right) = display_focus_context();
+    let other = reactor.layout_manager.layout_engine.active_layout_mode_at(right);
+    reactor.handle_test_layout_command(LayoutCommand::SetWorkspaceLayout {
+        workspace: None,
+        mode: LayoutMode::Traditional,
+    });
+    let pair = [LayoutMode::Scrolling, LayoutMode::Stack];
+    for expected in [pair[0], pair[1], pair[0]] {
+        reactor.handle_event(Event::Command(Command::Reactor(
+            ReactorCommand::ToggleWorkspaceLayout(pair),
+        )));
+        let engine = &reactor.layout_manager.layout_engine;
+        assert_eq!(engine.active_layout_mode_at(left), expected);
+        assert_eq!(engine.active_layout_mode_at(right), other);
+    }
+}

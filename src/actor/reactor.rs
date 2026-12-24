@@ -2622,6 +2622,22 @@ impl Reactor {
                 self.focus_window(changes, window_id, window_server_id, resolved_space);
                 return Ok(());
             }
+            Event::Command(Command::Reactor(ReactorCommand::ToggleWorkspaceLayout(pair))) => {
+                if let Some(space) = self.command_context_space() {
+                    let current = self.layout_manager.layout_engine.active_layout_mode_at(space);
+                    let mode = if current == pair[0] { pair[1] } else { pair[0] };
+                    self.dispatch_layout_command(
+                        changes,
+                        crate::layout_engine::LayoutCommand::SetWorkspaceLayout {
+                            workspace: None,
+                            mode,
+                        },
+                        Some(space),
+                        false,
+                    );
+                }
+                return Ok(());
+            }
             Event::Command(Command::Reactor(ReactorCommand::MoveMouseToDisplay(selector))) => {
                 self.focus_display(changes, selector, true);
                 return Ok(());
