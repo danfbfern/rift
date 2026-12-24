@@ -1019,6 +1019,22 @@ fn reconcile_frame(
     } else {
         elem.frame()?
     };
+    // AppKit can snap a small height reduction back to the full display
+    // height while accepting the new width. Break that snap once, only on
+    // confirmed mismatch, before clamping the origin to the observed size.
+    const SNAP_CLEARANCE: f64 = 24.0;
+    if planned.size && !failed.any()
+        && frame.size.height > target.size.height
+        && frame.size.height - target.size.height <= SNAP_CLEARANCE
+        && target.size.height > SNAP_CLEARANCE
+        && bounds.is_some_and(|b| b.retained_full_height(frame, target))
+    {
+        before_write();
+        elem.set_size(CGSize::new(target.size.width, target.size.height - SNAP_CLEARANCE))?;
+        elem.set_size(target.size)?;
+        elem.set_position(target.origin)?;
+        frame = elem.frame()?;
+    }
     let target = CGRect::new(
         constrain(CGRect::new(target.origin, frame.size)).origin,
         target.size,
@@ -3139,6 +3155,7 @@ mod frame_tests {
         server_frame: Option<CGRect>,
         min_size: CGSize,
         size_step: f64,
+        snap_height: bool,
         placements: RefCell<Vec<CGRect>>,
         // Like WindowServer, keeps the bottom edge on this display by moving
         // the window up, but never above the display's top.
@@ -3183,7 +3200,11 @@ mod frame_tests {
                     size.width
                 }
                 .max(self.min_size.width),
-                size.height.max(self.min_size.height),
+                if self.snap_height && (self.frame.get().size.height - size.height).abs() <= 8.0 {
+                    self.frame.get().size.height
+                } else {
+                    size.height.max(self.min_size.height)
+                },
             );
             self.place(CGRect::new(self.frame.get().origin, size));
             Ok(())
@@ -3209,6 +3230,32 @@ mod frame_tests {
 
     fn reconcile(window: &FakeWindow, target: CGRect) -> Result<CGRect, AxError> {
         reconcile_frame(window, window.frame.get(), target, FrameMode::Full, || {})
+    }
+
+    #[test]
+    fn scrolling_restores_vertical_gaps_only_when_the_app_keeps_full_height() {
+        let screen = rect(0., 31., 3440., 1409.);
+        let authority = FrameAuthority(None, ScrollingDisplayBounds::for_screen(screen, []), None);
+        for gap in [2., 4.] {
+            let tile = rect(1149., 31. + gap, 1142., 1409. - 2. * gap);
+            for snap_height in [false, true] {
+                let window = FakeWindow {
+                    frame: Cell::new(screen),
+                    display: Some(screen),
+                    snap_height,
+                    ..Default::default()
+                };
+                let target = AuthorizedFrameTarget {
+                    target: &window,
+                    authority: &authority,
+                    wsid: None,
+                };
+                let actual = reconcile_frame(&target, screen, tile, FrameMode::Full, || {}).unwrap();
+                assert_eq!(actual, tile);
+                let writes = window.calls.borrow().iter().filter(|&&c| c == "size").count();
+                assert_eq!(writes, if snap_height { 3 } else { 1 });
+            }
+        }
     }
 
     #[test]

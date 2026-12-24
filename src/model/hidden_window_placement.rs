@@ -47,6 +47,12 @@ impl ScrollingDisplayBounds {
         Some(bounds)
     }
 
+    pub(crate) fn retained_full_height(self, observed: CGRect, target: CGRect) -> bool {
+        (observed.size.height - self.screen.size.height).abs() < 0.5
+            && target.origin.y > self.screen.origin.y
+            && target.max().y < self.screen.max().y
+    }
+
     pub(crate) fn pre_resize_origin(
         self,
         current: CGRect,
