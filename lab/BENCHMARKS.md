@@ -2,6 +2,19 @@
 
 Build IDs below refer to the original measured binaries before history consolidation.
 
+## Native display transfers
+
+On 6bf0614, temporary shortcuts alternated between the companion and native next-display command. Three test windows, middle focused, 10 transfers per cell. WindowServer geometry sampled roughly every 4 ms for 650 ms. Times in ms, companion → native.
+
+| Destination | Median first change | Median last change | p95 last change |
+| --- | --- | --- | --- |
+| Built-in | 74.5 → 52.5 | 95.0 → 75.8 | 113.5 → 94.7 |
+| Ultrawide | 77.6 → 68.5 | 82.7 → 70.4 | 92.3 → 81.1 |
+
+All 40 finished with correct 2/4 pt gaps and focus. One transient native overlap sample on the built-in panel. Geometry cannot confirm visible frames. With 10 samples p95 is the maximum.
+
+Separate CLI checks include process startup and showed similar three-column timings. Two, four and five columns also passed final visible overlap checks. Earlier runs with an empty workspace opposite were interrupted on both paths when command focus changed. Those runs are excluded and the cause remains open.
+
 ## Fullscreen and workspace arrivals
 
 Use two temporary AppKit windows on an 1800-point display and three on a 3440-point display. Focus the last window and alternate fullscreen and restore 12 times. Sample WindowServer bounds from command launch for 670 ms per action. Compare the last change with the initial tiled rectangles. Keep scrolling animation enabled and general animation disabled. After the cycles, enter fullscreen again and move a tile from a different workspace with follow enabled.

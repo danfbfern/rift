@@ -16520,3 +16520,42 @@ fn application_launched_requests_inventory_for_pre_observed_native_window() {
             .any(|req| matches!(req, Request::RefreshWindowInventory(_)))
     );
 }
+
+#[test]
+fn builtin_gap_alias_preserves_explicit_display_rules() {
+    let (_, mut reactor, _, _) = two_displays(shared_settings());
+    let mut screens = reactor.space_state.screens.clone();
+    screens[0].is_builtin = true;
+    screens[1].is_builtin = false;
+    let config = &mut reactor.config;
+    let gaps = &mut config.settings.layout.gaps;
+    let mut panel = crate::common::config::GapOverride::default();
+    panel.outer.get_or_insert_default().left = 2.;
+    gaps.per_display.insert("builtin".into(), panel);
+    assert!(Reactor::resolve_builtin_gaps(config, &screens));
+    let gaps = &mut config.settings.layout.gaps;
+    assert_eq!(gaps.effective_for_display(screens[0].display_uuid_opt()).outer.left, 2.);
+    assert!(!gaps.per_display.contains_key(&screens[1].display_uuid));
+    gaps.per_display.insert(screens[0].display_uuid.clone(), Default::default());
+    assert!(!Reactor::resolve_builtin_gaps(config, &screens));
+    assert_eq!(config.settings.layout.gaps.per_display[&screens[0].display_uuid].outer, None);
+}
+
+#[test]
+fn next_workspace_display_wraps_and_skips_unavailable_targets() {
+    let (_, mut reactor, a, b) = two_displays(shared_settings());
+    assert_eq!(reactor.next_workspace_display(a).unwrap().space, Some(b));
+    assert_eq!(reactor.next_workspace_display(b).unwrap().space, Some(a));
+    let active = reactor.test_workspace_ids(a)[0];
+    reactor.handle_event(Event::Command(Command::Reactor(
+        ReactorCommand::MoveWorkspaceToDisplay {
+            selector: DisplaySelector::Uuid("next".into()),
+            wrap_around: false,
+        },
+    )));
+    assert_eq!(reactor.layout_manager.layout_engine.workspaces()[active].space, b);
+    reactor.space_state.screens[1].space = None;
+    assert!(reactor.next_workspace_display(a).is_none());
+    reactor.space_state.screens.truncate(1);
+    assert!(reactor.next_workspace_display(a).is_none());
+}

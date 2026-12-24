@@ -64,11 +64,15 @@ def measure(manager, args):
     parser = argparse.ArgumentParser()
     parser.add_argument('--workspace', default='M')
     parser.add_argument('--pairs', type=int, default=5, choices=range(1, 51))
+    parser.add_argument('--columns', type=int, default=3, choices=range(2, 6))
+    parser.add_argument('--native', action='store_true', help='Use the Lab next-display selector')
     parser.add_argument('--stock', action='store_true', help='Move directly with rift-cli on a clean stock session')
     opts = parser.parse_args(args)
+    if opts.native and (opts.stock or manager != 'lab'):
+        parser.error('--native requires Lab without --stock')
     if opts.stock and manager != 'brew':
         raise RuntimeError('Use --stock only on Homebrew with companion startup disabled')
-    helper = shutil.which('rift-cli' if opts.stock else 'riftx')
+    helper = shutil.which('rift-cli' if opts.stock or opts.native else 'riftx')
     if not helper:
         raise RuntimeError('Missing transfer command on PATH')
     if opts.stock and cli('execute','config','get')['settings']['layout']['scrolling'].get('per_display'):
@@ -78,11 +82,14 @@ def measure(manager, args):
     src = Path('lab/Column.swift')
     if not binary.exists() or binary.stat().st_mtime < src.stat().st_mtime:
         sp.run(['swiftc', str(src), '-o', str(binary)], check=True)
-    screens = {s['uuid']: s['frame']['size']['width'] for s in cli('query','displays')
+    displays = cli('query','displays')
+    screens = {s['uuid']: s['frame']['size']['width'] for s in displays
                if s['is_active_space']}
     if len(screens) != 2 or len(set(screens.values())) != 2:
         raise RuntimeError('Requires two active displays of different widths')
     def move(source):
+        if opts.native:
+            return [helper, 'execute', 'display', 'move-workspace', '--uuid', 'next']
         if opts.stock:
             target = next(uuid for uuid in screens if uuid != source)
             return [helper, 'execute', 'display', 'move-workspace', '--uuid', target]
@@ -103,7 +110,7 @@ def measure(manager, args):
 
     try:
         switch(original['index'])
-        for i in range(3):
+        for i in range(opts.columns):
             check()
             children.append(sp.Popen([str(binary.resolve()), str(i)]))
             for _ in range(30):
@@ -115,7 +122,7 @@ def measure(manager, args):
         time.sleep(.6)
         windows = sorted(check()['windows'], key=lambda x: x['layout_position']['column'])
         ids = [w['window_server_id'] for w in windows]
-        middle = windows[1]['id']
+        middle = windows[len(windows)//2]['id']
         for _ in range(2 * opts.pairs):
             cli('execute', 'window', 'focus', '--window-id', json.dumps(middle))
             time.sleep(.25)
@@ -123,7 +130,7 @@ def measure(manager, args):
             last = frames(ids)
             if not last or not any(w['is_focused'] and w['id']==middle for w in before['windows']):
                 raise RuntimeError('Missing initial frame or middle focus')
-            changed, samples, missed, crossed = 0, 0, 0, False
+            first, changed, samples, missed, crossed = None, 0, 0, 0, False
             t = time.monotonic()
             with sp.Popen(move(before['display_uuid']), stdout=sp.DEVNULL) as proc:
                 while time.monotonic()-t < .65 or proc.poll() is None:
@@ -132,6 +139,8 @@ def measure(manager, args):
                         samples += 1
                         if current != last:
                             changed = round(1000*(time.monotonic()-t), 1)
+                            if first is None:
+                                first = changed
                             last = current
                         crossed |= overlap(current)
                     else:
@@ -141,10 +150,20 @@ def measure(manager, args):
             target = after['display_uuid']
             if proc.returncode or target == before['display_uuid'] or not changed or frames(ids) != last:
                 raise RuntimeError('Transfer failed or did not settle')
-            row = dict(manager=manager, width=screens[target], last_change_ms=changed,
+            row = dict(manager=manager, first_change_ms=first, native=opts.native,
+                       width=screens[target], last_change_ms=changed,
                        overlap=crossed, final_overlap=overlap(last), samples=samples, missed=missed,
                        focus=any(x['is_focused'] and x['id']==middle for x in after['windows']))
             row['widths'] = [rect[2] for rect in last]
+            row['gaps'] = [b[0]-a[0]-a[2] for a, b in zip(last, last[1:])]
+            # macOS can park multiple offscreen columns at the same edge.
+            frame = next(s['frame'] for s in displays if s['uuid'] == target)
+            left = frame['origin']['x']
+            right = left + screens[target]
+            row['x'] = [r[0] - left for r in last]
+            row['visible_overlap'] = any(
+                min(a[0]+a[2], b[0]+b[2], right) - max(a[0], b[0], left) > 1
+                for i, a in enumerate(last) for b in last[i+1:])
             results.append(row)
             print(json.dumps(row), flush=True)
     finally:

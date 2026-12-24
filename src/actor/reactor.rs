@@ -2710,7 +2710,9 @@ impl Reactor {
                     .screen_by_space(source_space)
                     .map(|screen| screen.frame.mid())
                     .or_else(|| self.current_screen_center());
-                let target_screen = if wrap_around {
+                let target_screen = if matches!(&selector, DisplaySelector::Uuid(key) if key == "next") {
+                    self.next_workspace_display(source_space)
+                } else if wrap_around {
                     self.screen_for_selector_wrapping(&selector, origin)
                 } else {
                     self.screen_for_selector(&selector, origin)
@@ -3543,6 +3545,20 @@ impl Reactor {
         self.process_windows_for_app_rules(changes, [window_id], app_info, true);
     }
 
+    // Resolve the reserved display alias in the runtime copy only. An explicit
+    // UUID takes precedence, including on reload. No CoreGraphics calls per frame.
+    fn resolve_builtin_gaps(config: &mut Config, screens: &[ScreenInfo]) -> bool {
+        let overrides = &mut config.settings.layout.gaps.per_display;
+        let Some(gaps) = overrides.get("builtin") else { return false };
+        let Some(uuid) = screens.iter().find(|s| s.is_builtin).and_then(ScreenInfo::display_uuid_opt)
+        else { return false };
+        if overrides.contains_key(uuid) {
+            return false;
+        }
+        overrides.insert(uuid.to_owned(), gaps.clone());
+        true
+    }
+
     fn handle_authoritative_space_snapshot(
         &mut self,
         changes: &mut Changes,
@@ -3605,6 +3621,9 @@ impl Reactor {
             self.space_state.authoritative = false;
             self.pending_space_change = Some(space_state);
             return;
+        }
+        if Self::resolve_builtin_gaps(&mut self.config, &space_state.screens) {
+            self.layout_manager.layout_engine.set_layout_settings(&self.config.settings.layout);
         }
         self.space_state.revision = space_state.revision;
         self.windows.accept_topology_revision(space_state.revision);
@@ -6286,6 +6305,17 @@ impl Reactor {
         }
 
         best.map(|(_, _, screen)| screen)
+    }
+
+    // Follow query_displays order, including vertically arranged screens.
+    // Reuse the normal transfer path so placement and focus commit together.
+    fn next_workspace_display(&self, source: SpaceId) -> Option<&ScreenInfo> {
+        let screens = &self.space_state.screens;
+        let index = screens.iter().position(|s| s.space == Some(source))?;
+        screens[index + 1..].iter().chain(&screens[..index]).find(|s| {
+            !s.display_uuid.is_empty()
+                && s.space.is_some_and(|space| space != source && self.is_space_active(space))
+        })
     }
 
     fn screen_for_selector(
