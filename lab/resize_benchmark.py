@@ -59,7 +59,7 @@ def measure(mode, name, count, rounds):
                     continue
                 if not any(w['is_focused'] and w['id']==selected for w in check()):
                     raise RuntimeError('Focus changed')
-                command = ['riftx',op] if mode == 'companion' else ['rift-cli','execute',*args]
+                command = ['rift-cli','execute',*args]
                 last = frames(ids)
                 start_time = time.monotonic()
                 changed = None
@@ -97,7 +97,7 @@ def measure(mode, name, count, rounds):
 
 def run(manager, argv):
     parser = argparse.ArgumentParser()
-    parser.add_argument('mode', choices=['stock','companion','native'])
+    parser.add_argument('mode', choices=['stock','native'])
     parser.add_argument('--rounds',type=int,default=10,choices=range(1,31))
     args = parser.parse_args(argv)
     if args.mode == 'stock' and manager != 'brew':

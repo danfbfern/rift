@@ -92,14 +92,14 @@ def measure(rounds):
                      (1, 2, "right"), (2, 1, "left"), (1, 0, "up")]:
             step(*args)
         print("Joined rows passed")
-        sp.run(["riftx", "fullscreen"], check=True)
+        sp.run(["rift-cli", "execute", "window", "toggle-fullscreen-within-gaps"], check=True)
         time.sleep(.5)
         try:
             step(0, 0, "down")
             step(0, 0, "right")
         finally:
             if focused() == order[0]:
-                sp.run(["riftx", "fullscreen"], check=True)
+                sp.run(["rift-cli", "execute", "window", "toggle-fullscreen-within-gaps"], check=True)
         print("Fullscreen guard passed")
     finally:
         for p in children:
