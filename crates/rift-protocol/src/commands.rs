@@ -170,6 +170,8 @@ pub enum LayoutCommand {
     RotateMasterStackNext,
     #[command(group = 4, label = "Rotate master and stack backward", order = 30)]
     RotateMasterStackPrev,
+    #[command(group = 4, label = "Toggle column accordion", order = 31)]
+    ToggleColumnAccordion,
 }
 
 #[derive(

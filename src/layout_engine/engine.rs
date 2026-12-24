@@ -2897,6 +2897,24 @@ impl LayoutEngine {
                 self.workspaces[workspace_id].layout_system.edit(layout, edit).discard();
                 EventResponse::default()
             }
+            LayoutCommand::ToggleColumnAccordion => {
+                if !is_floating
+                    && let LayoutSystemKind::Scrolling(system) =
+                        &mut self.workspaces[workspace_id].layout_system
+                    && let Some(wid) = system.toggle_column_accordion(
+                        layout, self.layout_settings.stack.stack_offset,
+                    )
+                {
+                    EventResponse {
+                        changed: true,
+                        focus_window: Some(wid),
+                        raise_windows: vec![wid],
+                        ..EventResponse::default()
+                    }
+                } else {
+                    EventResponse::default()
+                }
+            }
             LayoutCommand::ToggleStack => self.toggle_stack_for_workspace(
                 workspace_id,
                 layout,

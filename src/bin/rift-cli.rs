@@ -335,6 +335,8 @@ enum LayoutCommands {
     ConsumeOrExpelWindow { direction: String },
     /// Toggle stacked state for the selected container
     ToggleStack,
+    /// Switch the selected scrolling column between rows and accordion
+    ToggleColumnAccordion,
     /// Global orientation toggle that works consistently across layout modes (and between splits/stacks)
     ToggleOrientation,
     /// Even out split sizes along each axis (bsp and traditional layouts only)
@@ -991,6 +993,9 @@ fn map_layout_command(cmd: LayoutCommands) -> Result<CliCommand, String> {
         )),
         LayoutCommands::ToggleStack => Ok(CliCommand::Reactor(reactor::Command::Layout(
             LayoutCommand::ToggleStack,
+        ))),
+        LayoutCommands::ToggleColumnAccordion => Ok(CliCommand::Reactor(reactor::Command::Layout(
+            LayoutCommand::ToggleColumnAccordion,
         ))),
         LayoutCommands::ToggleOrientation => Ok(CliCommand::Reactor(reactor::Command::Layout(
             LayoutCommand::ToggleOrientation,
