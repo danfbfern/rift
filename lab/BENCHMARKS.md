@@ -109,3 +109,18 @@ Ten cycles of Grow, Shrink, next preset and Balance per screen, targeting the se
 Both runs retained focus, ended with zero overlaps and restored default widths on all 20 Balance commands. Temporary intersections occurred in 48 versus 25 actions. Temporary excess gaps above one point occurred in 24 actions on each build. These samples do not establish which intermediate frames appeared on screen.
 
 On the ultrawide, W changed three 1136-point columns to 1136, 1708 and 1136 points. The previous build shrank both peers to 850 points. On the laptop, Grow preserved the first column at 894 points while expanding the second to 984.
+
+## Fullscreen and workspace arrivals
+
+Use two temporary AppKit windows on an 1800-point display and three on a 3440-point display. Focus the last window and alternate fullscreen and restore 12 times. Sample WindowServer bounds from command launch for 670 ms per action. Compare the last change with the initial tiled rectangles. Keep scrolling animation enabled and general animation disabled. After the cycles, enter fullscreen again and move a tile from a different workspace with follow enabled.
+
+| Display | Command | Median enter ms | Median exit ms | Exact restores |
+| --- | --- | ---: | ---: | ---: |
+| Built-in | Companion edge to edge | 510.9 | 40.5 | 12/12 |
+| Built-in | Native within gaps | 28.3 | 25.0 | 12/12 |
+| Ultrawide | Companion edge to edge | 517.5 | 32.7 | 0/12 |
+| Ultrawide | Native within gaps | 34.7 | 27.3 | 12/12 |
+
+The original fullscreen tile still covered the workspace after arrival on both displays. The preview restored ordinary columns in both cases. Both local previews included the half-width, grouping and accordion changes.
+
+Controls on the ultrawide isolated two effects. Before the fix, direct native fullscreen within gaps restored 4/4 times but still overlapped after a move. Its median enter and exit were 233.5 and 235.3 ms. After the fix, native edge-to-edge settled in 26.4 and 28.1 ms but still lost 8 points above and below on all six exits. Keeping gaps avoids the height issue. Faster settling includes skipping animation and does not measure rendered smoothness or keyboard latency.
