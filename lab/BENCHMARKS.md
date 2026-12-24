@@ -109,3 +109,14 @@ Ten cycles of Grow, Shrink, next preset and Balance per screen, targeting the se
 Both runs retained focus, ended with zero overlaps and restored default widths on all 20 Balance commands. Temporary intersections occurred in 48 versus 25 actions. Temporary excess gaps above one point occurred in 24 actions on each build. These samples do not establish which intermediate frames appeared on screen.
 
 On the ultrawide, W changed three 1136-point columns to 1136, 1708 and 1136 points. The previous build shrank both peers to 850 points. On the laptop, Grow preserved the first column at 894 points while expanding the second to 984.
+
+## Half-width preview
+
+Compared 93e8482 and 0e1db83 on the 1800-point built-in screen using temporary windows and the same WindowServer sampling method. With three columns, start with the first on the half preset and the second on the quarter preset. Cycle the second column through half, three quarters and one quarter six times. With two balanced windows, cycle the second through three quarters, one quarter and half three times.
+
+| Columns | Actions per build | Median ms before → after | Slowest ms before → after | Actions with transient overlap before → after |
+| --- | ---: | ---: | ---: | ---: |
+| 3 | 18 | 28.9 → 28.0 | 39.3 → 47.3 | 6 → 9 |
+| 2 | 9 | 26.7 → 31.2 | 43.5 → 39.5 | 2 → 4 |
+
+All six returns to half showed two 876-point windows and a 36-point preview. With two columns the half preset stayed at 894 points. Both builds retained focus and had zero final overlaps. The sample is small and returning to half now also realigns the viewport. Test the ultrawide physically when connected. Automated layout tests covered 3440 points.

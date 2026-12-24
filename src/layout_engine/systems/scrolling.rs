@@ -616,6 +616,45 @@ impl Geometry {
         self.columns.iter().find(|c| c.id == id).copied()
     }
 
+    // Two half presets share one preview. Keep exact halves if there is
+    // no third active column or the whole strip already fits (25/50/25).
+    fn preset_ratio(&self, settings: &ScrollingLayoutSettings, column: ColumnId, ratio: f64) -> f64 {
+        if ratio != 0.5 || self.columns.len() <= 2 {
+            return ratio;
+        }
+        let Some(rule) = settings.adaptive_rule(self.screen.size.width) else { return ratio };
+        let half = (1.0 - rule.overflow_preview) / 2.0;
+        let peers = self.columns.iter()
+            .filter(|c| c.id != column)
+            .map(|c| width_ratio(self.tiling.size.width, self.gaps.inner.horizontal, c.width))
+            .sum::<f64>();
+        if peers + half > 1.0 + 1e-9 { half } else { ratio }
+    }
+
+    // A previous wide preset can leave both neighbours partially clipped.
+    // Reveal the nearest matching pair, keeping the preview at a strip edge.
+    fn half_pair_offset(&self, index: usize, half: f64, current: f64) -> Option<f64> {
+        let view = self.tiling.size.width;
+        let width = proportional_width(view, self.gaps.inner.horizontal, half);
+        (index.saturating_sub(1)..=index)
+            .filter_map(|start| {
+                let left = self.columns[start];
+                let right = *self.columns.get(start + 1)?;
+                if (left.width - width).abs() > 1.0 || (right.width - width).abs() > 1.0 {
+                    return None;
+                }
+                let end = right.world_x + right.width - view;
+                Some(if start == 0 {
+                    left.world_x
+                } else if start + 2 == self.columns.len() {
+                    end
+                } else {
+                    current.clamp(end.min(left.world_x), left.world_x)
+                })
+            })
+            .min_by(|a, b| (a - current).abs().total_cmp(&(b - current).abs()))
+    }
+
     fn snap_points(&self, settings: &ScrollingLayoutSettings) -> Vec<SnapPoint> {
         let Some(first) = self.columns.first() else {
             return Vec::new();
@@ -1341,7 +1380,7 @@ impl LayoutState {
         let current = ratio(g.columns[i].width);
         let requested = match request {
             WidthRequest::Delta(delta) => current + delta,
-            WidthRequest::Preset(ratio) => ratio,
+            WidthRequest::Preset(ratio) => g.preset_ratio(settings, id, ratio),
         };
         let target = clamp_ratio(requested, settings)
             .clamp(ratio(g.columns[i].min_width), ratio(g.columns[i].max_width));
@@ -1367,6 +1406,15 @@ impl LayoutState {
                     }
                 }
             });
+        }
+        if matches!(request, WidthRequest::Preset(0.5))
+            && requested < 0.5
+            && settings.focus_navigation_style == ScrollingFocusNavigationStyle::Niri
+            && let Some(g) = &self.geometry
+            && let Some(offset) = g.half_pair_offset(i, requested, self.camera.viewport.target())
+        {
+            self.camera.viewport.set_target(offset);
+            return true;
         }
         self.reveal(settings);
         true
@@ -1975,6 +2023,7 @@ impl ScrollingLayoutSystem {
                 return false;
             };
             let resolved = |ratio| {
+                let ratio = g.preset_ratio(&self.settings, column.id, ratio);
                 proportional_width(
                     g.tiling.size.width,
                     g.gaps.inner.horizontal,
@@ -2925,10 +2974,65 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn half_presets_share_one_preview_and_cycle_in_both_directions() {
+        for (count, screen) in [(3, 3440.), (4, 3440.), (3, 1800.)] {
+            let mut f = resize_fixture(count, screen);
+            f.gaps.inner.horizontal = 8.;
+            f.prepare();
+            for i in [1, 2] {
+                f.select(i);
+                if screen < 2700. {
+                    // The laptop starts at a preview-adjusted half already.
+                    assert!(f.system.switch_preset_column_width(f.layout, true));
+                }
+                assert!(f.system.switch_preset_column_width(f.layout, false));
+                assert!((f.frame(i).size.width - proportional_width(screen, 8., 0.49)).abs() <= 1.);
+            }
+            f.system.finish_viewport(f.layout);
+            assert!((screen - f.frame(2).max().x - (screen + 8.) * 0.02).abs() <= 1., "{screen} {:?}", f.frames());
+            for (backwards, ratio) in [(false, 0.75), (true, 0.49), (true, 0.25)] {
+                assert!(f.system.switch_preset_column_width(f.layout, backwards));
+                assert!((f.frame(2).size.width - proportional_width(screen, 8., ratio)).abs() <= 1.);
+            }
+        }
+    }
+
+    #[test]
+    fn half_preset_recovers_the_pair_after_a_wide_preset() {
+        let mut f = resize_fixture(3, 1800.);
+        f.select(2);
+        for _ in 0..3 {
+            assert!(f.system.switch_preset_column_width(f.layout, false));
+            f.system.finish_viewport(f.layout);
+        }
+        assert_eq!(f.frame(1).min().x, 0.);
+        assert_eq!(f.frame(3).min().x, 1764.);
+    }
+
+    #[test]
+    fn half_presets_keep_an_exact_fit_with_two_quarter_width_peers() {
+        let mut f = resize_fixture(3, 3000.);
+        for i in [2, 1, 3] {
+            f.select(i);
+            if i == 2 {
+                assert!(f.system.switch_preset_column_width(f.layout, false));
+                assert!(f.system.switch_preset_column_width(f.layout, false));
+            } else {
+                assert!(f.system.switch_preset_column_width(f.layout, true));
+            }
+        }
+        f.select(2);
+        assert!(f.system.switch_preset_column_width(f.layout, true));
+        assert_eq!(f.frame(1).size.width, 750.);
+        assert_eq!(f.frame(2).size.width, 1500.);
+        assert_eq!(f.frame(3).size.width, 750.);
+    }
+
+    #[test]
     fn adaptive_trio_allows_oversized_presets_and_resets_the_strip() {
         let mut f = resize_fixture(3, 3000.);
         f.select(2);
-        for expected in [1500., 2250., 750.] {
+        for expected in [1470., 2250., 750.] {
             assert!(f.system.switch_preset_column_width(f.layout, false));
             assert_eq!(f.frame(2).size.width, expected);
             assert_eq!(f.frame(1).size.width, if expected == 750. { 1125. } else { 1000. });
