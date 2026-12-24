@@ -284,6 +284,7 @@ impl Reactor {
         changes.refresh_ffm |=
             self.config.settings.focus_follows_mouse != new_config.settings.focus_follows_mouse;
         self.config = new_config;
+        Self::resolve_builtin_gaps(&mut self.config, &self.space_state.screens);
         self.layout_manager
             .layout_engine
             .set_layout_settings(&self.config.settings.layout);

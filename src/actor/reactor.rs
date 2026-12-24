@@ -3543,6 +3543,20 @@ impl Reactor {
         self.process_windows_for_app_rules(changes, [window_id], app_info, true);
     }
 
+    // Resolve the reserved display alias in the runtime copy only. An explicit
+    // UUID takes precedence, including on reload. No CoreGraphics calls per frame.
+    fn resolve_builtin_gaps(config: &mut Config, screens: &[ScreenInfo]) -> bool {
+        let overrides = &mut config.settings.layout.gaps.per_display;
+        let Some(gaps) = overrides.get("builtin") else { return false };
+        let Some(uuid) = screens.iter().find(|s| s.is_builtin).and_then(ScreenInfo::display_uuid_opt)
+        else { return false };
+        if overrides.contains_key(uuid) {
+            return false;
+        }
+        overrides.insert(uuid.to_owned(), gaps.clone());
+        true
+    }
+
     fn handle_authoritative_space_snapshot(
         &mut self,
         changes: &mut Changes,
@@ -3605,6 +3619,9 @@ impl Reactor {
             self.space_state.authoritative = false;
             self.pending_space_change = Some(space_state);
             return;
+        }
+        if Self::resolve_builtin_gaps(&mut self.config, &space_state.screens) {
+            self.layout_manager.layout_engine.set_layout_settings(&self.config.settings.layout);
         }
         self.space_state.revision = space_state.revision;
         self.windows.accept_topology_revision(space_state.revision);
