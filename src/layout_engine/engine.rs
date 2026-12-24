@@ -3297,6 +3297,14 @@ impl LayoutEngine {
         self.collect_group_containers_for_space(space, screen, gaps, stack_line, true)
     }
 
+    pub(crate) fn scrolling_fullscreen_transition(&self, space: SpaceId) -> bool {
+        let Some((id, layout)) = self.workspaces.active_layout_for_space(space) else {
+            return false;
+        };
+        matches!(&self.workspaces[id].layout_system,
+            LayoutSystemKind::Scrolling(system) if system.has_fullscreen_transition(layout))
+    }
+
     pub fn active_workspace_for_space_has_fullscreen(&mut self, space: SpaceId) -> bool {
         let Some((ws_id, layout_id)) = self.workspaces.active_layout_for_space(space) else {
             return false;
@@ -4034,6 +4042,14 @@ impl LayoutEngine {
                     directional,
                 );
             }
+        }
+
+        // A workspace transfer can retain OS focus, so no WindowFocused
+        // notification is guaranteed before the destination is presented.
+        if !suspended && !project_as_floating && !observed
+            && let Some(layout) = target_layout
+        {
+            self.workspaces[destination].layout_system.exit_fullscreen_for_focus(layout, window);
         }
 
         if suspended {
@@ -5075,6 +5091,57 @@ mod tests {
             .focus_window,
             Some(bottom_win)
         );
+    }
+
+    #[test]
+    fn moving_a_tile_exits_destination_fullscreen_without_a_focus_event() {
+        for mode in [LayoutMode::Scrolling, LayoutMode::Traditional, LayoutMode::Stack,
+                     LayoutMode::Bsp, LayoutMode::MasterStack] {
+            for follow in [false, true] {
+                let settings = LayoutSettings { mode, ..LayoutSettings::default() };
+                let mut engine = LayoutEngine::new(&VirtualWorkspaceSettings::default(), &settings);
+                let mut store = WindowStore::default();
+                let space = SpaceId::new(1);
+                let screen = CGRect::new(CGPoint::default(), CGSize::new(3440., 1440.));
+                let _ = engine.handle_event(&mut store, LayoutEvent::SpaceExposed(space, screen.size));
+                let _ = engine.handle_virtual_workspace_command(
+                    &mut store, space, &LayoutCommand::CreateWorkspace,
+                );
+                let workspaces = engine.workspaces_mut().list_workspaces(space).to_vec();
+                let destination = workspaces[0].0;
+                let full = WindowId::new(1, 1);
+                let tile = WindowId::new(2, 1);
+                let panel = WindowId::new(3, 1);
+                for (idx, w) in [(0, full), (1, panel), (1, tile)] {
+                    let _ = engine.handle_virtual_workspace_command(
+                        &mut store, space, &LayoutCommand::SwitchToWorkspace(idx),
+                    );
+                    store.insert_window(w, live_window(screen.size));
+                    if w == panel {
+                        engine.floating.add_floating(w);
+                    }
+                    let _ = engine.handle_event(&mut store, LayoutEvent::windows_observed(
+                        space, w.pid, vec![window_layout_info(w, screen.size)], None,
+                    ));
+                    let _ = engine.handle_event(&mut store, LayoutEvent::WindowFocused(space, w));
+                    if w == full {
+                        let _ = engine.handle_command(
+                            &mut store, Some(space), &[space], &[(space, screen)].into_iter().collect(),
+                            LayoutCommand::ToggleFullscreenWithinGaps,
+                        );
+                    } else {
+                        let _ = engine.handle_virtual_workspace_command(
+                            &mut store, space, &LayoutCommand::MoveWindowToWorkspace {
+                                workspace: WorkspaceSelector::Index(0), follow, window_id: None,
+                            },
+                        );
+                        assert_eq!(store.workspace_for_window(w), Some(destination));
+                    }
+                    assert_eq!(engine.workspace_has_fullscreen(space, destination, &[full]),
+                               w != tile, "{mode:?} follow={follow} window={w:?}");
+                }
+            }
+        }
     }
 
     #[test]

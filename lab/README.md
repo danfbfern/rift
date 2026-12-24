@@ -158,6 +158,14 @@ The permission test uses the app in the selected Cargo target directory under la
 6. Test fullscreen focus behaviour.
 7. Keep menu bar exceptions narrow. Gitify is the known case.
 
+### Fullscreen and visual regression checklist
+
+- Check accordion previews with mixed corner radii. Keep immediate neighbours visible and test insetting only fully covered windows. Measure the extra resizing before adopting it.
+- Moving a tiled window into a fullscreen workspace restores tiling. Keep floating panels exempt. Test both follow modes and monitor disconnects with the workspace hidden or visible. Scrolling pans can animate independently when general animation is off.
+   - Track the remaining edge-to-edge fullscreen bug on ultrawide displays. Exiting can leave the window at full height. Use `toggle_fullscreen_within_gaps` for consistent outer gaps.
+   - Check restore after multiple native Spaces. Empty duplicate sets can become visible in the global catalog after relaunch.
+   - Benchmark opening, focus, reorder and fullscreen separately. Check rendered frames and interruptions as well as time to final geometry.
+
 ### Adaptive Scrolling and manual resizing
 
 The display rule sets the initial and balanced widths. Grow, Shrink and preset widths act on the focused column, including all its joined rows. Grow can push adjacent columns off screen even when only two columns are open. Shrink first reveals more of the strip. If the strip would become narrower than the usable display, the other columns expand proportionally within their limits. The selected column keeps any space they cannot take. A single expanded column stays full width.

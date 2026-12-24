@@ -2,6 +2,21 @@
 
 Build IDs below refer to the original measured binaries before history consolidation.
 
+## Fullscreen and workspace arrivals
+
+Use two temporary AppKit windows on an 1800-point display and three on a 3440-point display. Focus the last window and alternate fullscreen and restore 12 times. Sample WindowServer bounds from command launch for 670 ms per action. Compare the last change with the initial tiled rectangles. Keep scrolling animation enabled and general animation disabled. After the cycles, enter fullscreen again and move a tile from a different workspace with follow enabled.
+
+| Display | Command | Median enter ms | Median exit ms | Exact restores |
+| --- | --- | ---: | ---: | ---: |
+| Built-in | Companion edge to edge | 510.9 | 40.5 | 12/12 |
+| Built-in | Native within gaps | 28.3 | 25.0 | 12/12 |
+| Ultrawide | Companion edge to edge | 517.5 | 32.7 | 0/12 |
+| Ultrawide | Native within gaps | 34.7 | 27.3 | 12/12 |
+
+The original fullscreen tile still covered the workspace after arrival on both displays. The preview restored ordinary columns in both cases. Both local previews included the half-width, grouping and accordion changes.
+
+Controls on the ultrawide isolated two effects. Before the fix, direct native fullscreen within gaps restored 4/4 times but still overlapped after a move. Its median enter and exit were 233.5 and 235.3 ms. After the fix, native edge-to-edge settled in 26.4 and 28.1 ms but still lost 8 points above and below on all six exits. Keeping gaps avoids the height issue. Faster settling includes skipping animation and does not measure rendered smoothness or keyboard latency.
+
 ## How to compare builds
 
 Use an optimized signed build and one manager at a time. Leave M empty on the 1800-point built-in screen and 3 empty on the 3440-point display. Keep both in Scrolling and leave focus alone. Run after compilation finishes. Use the same gaps, presets, display arrangement and apps for the two implementations being compared. Record any differences and keep older results.
