@@ -1,0 +1,24 @@
+# Fork workflow
+
+Keep `main` aligned with upstream. Daily builds use `lab`. Push topic branches to the fork and open PRs against **danfbfern/rift → lab**. The owner reviews and squash merges. Keep unrelated changes separate. For dotfiles, push cohesive commits directly to main.
+
+- General fixes start from a clean upstream snapshot. Cherry-pick into a Lab integration branch. Keep personal settings in dotfiles and tools in `lab/`.
+- Follow the owning subsystem’s conventions. Preserve defaults, reproduce regressions first and test both paths. Include benchmark evidence and rollback steps in the PR.
+- Keep this index short. Put durable instructions in the relevant guide, measurements in benchmarks and planned work in the private project.
+- Obtain explicit owner approval before any upstream interaction, including fetching, issues and PRs. Keep fork release workflows disabled.
+
+## Updates
+
+Enable rerere locally, review reused resolutions, and test upgrades on a disposable branch. Keep the upstream push URL disabled.
+
+```sh
+git config rerere.enabled true
+git config rerere.autoupdate false
+git config remote.pushDefault origin
+git remote set-url --push upstream DISABLED
+./rift-lab merge-check TAG
+./rift-lab test
+./rift-lab validate
+```
+
+With approval, `./rift-lab prepare-pr TOPIC COMMIT` fetches upstream main and cherry-picks into a separate worktree. Review the diff for Lab dependencies before proposing it. Historical benchmark revisions remain under `refs/backups/before-squash/lab`.
