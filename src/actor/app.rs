@@ -794,6 +794,31 @@ enum RegisterWindow {
     Ignored,
 }
 
+// AppKit can accept the new origin and height but clip a growing window
+// to the old display's right edge until the display change settles.
+struct WidthRetry {
+    at: Instant,
+    wid: WindowId,
+    txid: TransactionId,
+    observed: CGRect,
+    target: CGRect,
+    authority: FrameAuthority,
+    eui: bool,
+}
+
+fn clipped_transfer(
+    bounds: Option<ScrollingDisplayBounds>,
+    from: CGRect,
+    to: CGRect,
+    actual: CGRect,
+) -> bool {
+    actual.size.width < to.size.width
+        && actual.size.width > from.size.width
+        && actual.origin.same_as(to.origin)
+        && (actual.size.height - to.size.height).abs() < 0.5
+        && bounds.is_some_and(|b| b.moved_onto_screen(from, to))
+}
+
 struct State {
     pid: pid_t,
     bundle_id: Option<String>,
@@ -809,6 +834,7 @@ struct State {
     is_frontmost: bool,
     enhanced_ui: EnhancedUi,
     discovery_retry: DiscoveryRetry,
+    width_retries: Vec<WidthRetry>,
     tx_store: Option<WindowTxStore>,
     // Shared with the observer callback, which drops echoes of Rift's own writes.
     animating_windows: Rc<RefCell<HashSet<WindowId>>>,
@@ -1436,6 +1462,10 @@ impl State {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
             };
+            let next_deadline = next_deadline
+                .into_iter()
+                .chain(self.width_retries.first().map(|r| r.at))
+                .min();
             if next_deadline != armed_deadline {
                 timer.set_next_fire(
                     next_deadline
@@ -1478,7 +1508,31 @@ impl State {
                     if self.discovery_retry.fire(now) {
                         self.send_event(Event::WindowInventoryRefreshRequested(self.pid));
                     }
-                    continue;
+                    while self.width_retries.first().is_some_and(|r| r.at <= now) {
+                        let r = self.width_retries.remove(0);
+                        // Respect newer transactions, user moves and topology changes.
+                        if r.authority.is_current()
+                            && let Ok(w) = self.window(r.wid)
+                            && w.last_seen_txid == r.txid
+                            && !w.is_animating
+                            && w.last_known_frame.same_as(r.observed)
+                            && self.frame_write_is_current(w.window_server_id, r.txid)
+                            && w.window_server_id.and_then(window_server::get_window_frame)
+                                .is_some_and(|f| f.same_as(r.observed))
+                        {
+                            let retry = Request::SetWindowFrames(
+                                vec![(r.wid, r.target)],
+                                r.txid,
+                                FrameMode::Full,
+                                r.eui,
+                                r.authority,
+                            );
+                            batch.push((Span::current(), retry));
+                        }
+                    }
+                    if batch.is_empty() {
+                        continue;
+                    }
                 }
             };
             if autoreleasepool(|_| {
@@ -1824,7 +1878,7 @@ impl State {
                     });
                 });
             }
-            Request::SetWindowFrames(frames, txid, mode, _, _) => {
+            Request::SetWindowFrames(frames, txid, mode, disable_eui, _) => {
                 for (wid, desired) in frames {
                     if !authority.is_current() {
                         self.send_event(Event::WindowFrameWriteFailed(wid, txid));
@@ -1870,6 +1924,22 @@ impl State {
                         }
                     };
                     self.window_mut(wid)?.last_known_frame = frame;
+                    if mode == FrameMode::Full
+                        && clipped_transfer(authority.1, hint, desired, frame)
+                    {
+                        // Reuse the actor timer. The retry starts on the destination,
+                        // so it cannot enqueue itself even for a fixed-width window.
+                        self.width_retries.retain(|r| r.wid != wid);
+                        self.width_retries.push(WidthRetry {
+                            at: Instant::now() + Duration::from_millis(32),
+                            wid,
+                            txid,
+                            observed: frame,
+                            target: desired,
+                            authority: authority.clone(),
+                            eui: disable_eui,
+                        });
+                    }
 
                     self.send_event(Event::WindowFrameChanged(
                         wid,
@@ -3098,6 +3168,7 @@ pub(crate) async fn run_app(
         is_frontmost: false,
         enhanced_ui: EnhancedUi::default(),
         discovery_retry: DiscoveryRetry::default(),
+        width_retries: Vec::new(),
         tx_store,
         animating_windows,
     };
@@ -3303,6 +3374,24 @@ mod frame_tests {
         write_interactive_frame(&target, &mut viewport_hint, step, true, FrameSource::Viewport);
         assert_eq!(window.calls.take(), ["position"]);
         assert_eq!(window.frame.get(), rect(400., 4., 708., 884.));
+    }
+
+    #[test]
+    fn only_a_partial_grow_across_displays_can_schedule_a_width_retry() {
+        let wide = rect(0., 31., 3440., 1409.);
+        let small = rect(847., 1480., 1800., 1129.);
+        let bounds = ScrollingDisplayBounds::for_screen(wide, [small]);
+        for gap in [0., 4.] {
+            let target = rect(gap, 31. + gap, 3440. - gap * 2., 1409. - gap * 2.);
+            let mut clipped = target;
+            clipped.size.width = 2647. - gap;
+            assert!(clipped_transfer(bounds, small, target, clipped));
+            assert!(!clipped_transfer(bounds, small, target, target));
+            assert!(!clipped_transfer(bounds, clipped, target, clipped));
+            assert!(!clipped_transfer(bounds, rect(4., 35., 1142., 1401.), target, clipped));
+            assert!(!clipped_transfer(None, small, target, clipped));
+            assert!(!clipped_transfer(bounds, wide, small, clipped));
+        }
     }
 
     #[test]
