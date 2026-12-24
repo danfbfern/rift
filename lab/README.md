@@ -152,10 +152,16 @@ The permission test uses the app in the selected Cargo target directory under la
 1. Compare stock v0.9.2 and v0.9.4 before adding fixes. Measure first reveal of hidden workspaces after display changes. Calculate final geometry before presentation.
 2. Implemented. Adapt scrolling column widths per display. Preserve manual widths, groups, focus and a 2% overflow preview.
 3. Implemented. Opt-in Accordion supports edge focus and both orientations.
-4. Implemented. Batch resizing and balancing in one layout update.
+4. Implemented. Batch resizing and balancing in one layout update. Adaptive Scrolling now resizes columns independently and fills any shortfall.
 5. Explore accordion inside scrolling columns.
 6. Test fullscreen focus behaviour.
 7. Keep menu bar exceptions narrow. Gitify is the known case.
+
+### Adaptive Scrolling and manual resizing
+
+The display rule sets the initial and balanced widths. Grow, Shrink and preset widths act on the focused column, including all its joined rows. Grow can push adjacent columns off screen even when only two columns are open. Shrink first reveals more of the strip. If the strip would become narrower than the usable display, the other columns expand proportionally within their limits. The selected column keeps any space they cannot take. A single expanded column stays full width.
+
+For example, start with three equal columns on an ultrawide and set the first two to 50% each. The third retains its width and can be reached by scrolling or focusing it. Presets use their configured proportions, so two halves leave no preview. Use Balance to restore the display defaults and their configured overflow preview.
 
 For each change compare identical optimized builds with the feature off and on. Only run one window manager at a time. Isolate settings and state before any live trial. Repeat monitor attach and detach with P hidden and visible, two through five columns, and alternating focus. Track first correct rendered frame, final geometry, median and p95 delay, overlaps, snap-backs and focus errors. Check app redraw separately from requested frames. Record failed trials. Test animations separately. Keep the companion available for rollback and disable only the part under comparison.
 

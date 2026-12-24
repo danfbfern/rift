@@ -248,6 +248,8 @@ struct ColumnGeometry {
     id: ColumnId,
     world_x: f64,
     width: f64,
+    min_width: f64,
+    max_width: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -385,22 +387,25 @@ enum WidthRequest {
     Preset(f64),
 }
 
-// Preserve sibling proportions, removing constrained siblings from the
-// calculation before redistributing the remainder.
-fn distribute_remaining(widths: &mut [f64], selected: usize, min: f64, max: f64) {
-    let mut remaining = 1.0 - widths[selected];
-    let mut peers: Vec<_> = (0..widths.len()).filter(|&i| i != selected).collect();
-    while !peers.is_empty() {
-        let scale = remaining / peers.iter().map(|&i| widths[i]).sum::<f64>();
-        if let Some(pos) = peers.iter().position(|&i| !(min..=max).contains(&(widths[i] * scale))) {
-            let i = peers.swap_remove(pos);
-            widths[i] = (widths[i] * scale).clamp(min, max);
-            remaining -= widths[i];
-        } else {
-            for i in peers {
-                widths[i] *= scale;
-            }
+// Widths include one gap each, so a full viewport sums to exactly one.
+// Only expand peers when shrinking would expose desktop. Keep their relative
+// sizes and let the selected column absorb any shortfall at hard limits.
+fn fill_width_deficit(widths: &mut [f64], limits: &[f64], selected: usize) {
+    let mut missing = 1.0 - widths.iter().sum::<f64>();
+    while missing > 1e-9 {
+        let available = |i: usize| i != selected && widths[i] < limits[i];
+        let total: f64 = (0..widths.len()).filter(|&i| available(i)).map(|i| widths[i]).sum();
+        if total <= 0.0 {
+            widths[selected] = (widths[selected] + missing).min(limits[selected]);
             break;
+        }
+        let scale = 1.0 + missing / total;
+        for (i, width) in widths.iter_mut().enumerate() {
+            if i != selected && *width < limits[i] {
+                let expanded = (*width * scale).min(limits[i]);
+                missing -= expanded - *width;
+                *width = expanded;
+            }
         }
     }
 }
@@ -538,6 +543,8 @@ impl Geometry {
                 id: column.id,
                 world_x: x,
                 width,
+                min_width: min.max(fixed),
+                max_width: if flexible { max.max(width) } else { width },
             });
             let available =
                 (tiling.size.height - gaps.inner.vertical * (rows.len() - 1) as f64).max(0.0);
@@ -1325,57 +1332,42 @@ impl LayoutState {
         request: WidthRequest,
     ) -> bool {
         let Some(g) = &self.geometry else { return false };
-        let Some(rule) = settings.adaptive_rule(g.screen.size.width) else { return false };
         if g.columns.len() < 2 || !self.arrangement.fullscreen.is_empty() {
             return false;
         }
-        let mut widths = Vec::with_capacity(g.columns.len());
-        let mut indices = Vec::with_capacity(g.columns.len());
-        for (index, column) in self.arrangement.columns.iter().enumerate() {
-            if let Some(c) = g.column(column.id) {
-                indices.push(index);
-                widths.push(width_ratio(g.tiling.size.width, g.gaps.inner.horizontal, c.width));
-            }
-        }
-        let Some(i) = indices.iter().position(|&index| index == selected) else { return false };
-        let min = clamp_ratio(0.0, settings);
-        let max = clamp_ratio(1.0, settings);
-        let target = match request {
-            WidthRequest::Delta(delta) => (widths[i] + delta).clamp(min, max),
-            WidthRequest::Preset(ratio) => ratio.clamp(min, max),
+        let id = self.arrangement.columns[selected].id;
+        let Some(i) = g.columns.iter().position(|c| c.id == id) else { return false };
+        let ratio = |width| width_ratio(g.tiling.size.width, g.gaps.inner.horizontal, width);
+        let current = ratio(g.columns[i].width);
+        let requested = match request {
+            WidthRequest::Delta(delta) => current + delta,
+            WidthRequest::Preset(ratio) => ratio,
         };
-        if widths.len() <= rule.columns {
-            let peers = (widths.len() - 1) as f64;
-            let low = min.max(1.0 - peers * max);
-            let high = max.min(1.0 - peers * min);
-            if low <= high {
-                match request {
-                    WidthRequest::Preset(_) => {
-                        // Allow a large preset to scroll when peers reach their minimum.
-                        widths.fill(((1.0 - target) / peers).clamp(min, max));
-                        widths[i] = target;
-                    }
-                    WidthRequest::Delta(_) => {
-                        // Fine adjustments can shrink a deliberately oversized preset.
-                        widths[i] = target.clamp(low, if widths[i] > high { max } else { high });
-                        distribute_remaining(&mut widths, i, min, max);
-                    }
-                }
-            } else {
-                widths[i] = target;
-            }
+        let target = clamp_ratio(requested, settings)
+            .clamp(ratio(g.columns[i].min_width), ratio(g.columns[i].max_width));
+        let total = g.columns.iter().map(|c| ratio(c.width)).sum::<f64>() + target - current;
+        // The display rule controls initial widths and Balance only. Even a
+        // pair can scroll, and a long strip can shrink to fit the viewport.
+        if total >= 1.0 - 1e-9 {
+            self.mutate(settings, inactive, |state| {
+                state.arrangement.columns[selected].width = ColumnWidth::Proportion(target);
+            });
         } else {
-            // Overflowing strips have independent columns.
+            let mut widths: Vec<_> = g.columns.iter().map(|c| ratio(c.width)).collect();
+            let max = clamp_ratio(1.0, settings);
+            let limits: Vec<_> = g.columns.iter().map(|c| ratio(c.max_width).min(max)).collect();
             widths[i] = target;
-        }
-        let fits = widths.len() <= rule.columns;
-        self.mutate(settings, inactive, |state| {
-            for (index, ratio) in indices.into_iter().zip(widths) {
-                if index == selected || fits {
-                    state.arrangement.columns[index].width = ColumnWidth::Proportion(ratio);
+            fill_width_deficit(&mut widths, &limits, i);
+            // Geometry follows arrangement order and skips inactive columns.
+            self.mutate(settings, inactive, |state| {
+                let mut visible = state.geometry.as_ref().unwrap().columns.iter().zip(widths).peekable();
+                for column in &mut state.arrangement.columns {
+                    if let Some((_, width)) = visible.next_if(|(c, _)| c.id == column.id) {
+                        column.width = ColumnWidth::Proportion(width);
+                    }
                 }
-            }
-        });
+            });
+        }
         self.reveal(settings);
         true
     }
@@ -2873,6 +2865,48 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn adaptive_growth_ignores_display_capacity_and_shrink_consumes_overflow_first() {
+        for (count, screen) in [(2, 1000.), (2, 3000.), (3, 3000.)] {
+            let mut f = resize_fixture(count, screen);
+            let initial = f.frame(1).size.width;
+            adjust(&mut f, 0.1);
+            f.select(2);
+            adjust(&mut f, 0.1);
+            assert!((f.frame(1).size.width - initial - screen * 0.1).abs() < 0.01);
+            assert!((f.frame(2).size.width - initial - screen * 0.1).abs() < 0.01);
+            adjust(&mut f, -0.15);
+            assert!((f.frame(1).size.width - initial - screen * 0.1).abs() < 0.01);
+            f.select(1);
+            adjust(&mut f, -0.1);
+            f.system.finish_viewport(f.layout);
+            assert!(f.frame(1).min().x.abs() < 0.01);
+            assert!((f.frame(count).max().x - screen).abs() <= 1., "{:?}", f.frames());
+        }
+    }
+
+    #[test]
+    fn adaptive_strip_above_capacity_can_shrink_to_fill() {
+        let mut f = resize_fixture(3, 1000.);
+        for i in 1..=3 {
+            f.select(i);
+            adjust(&mut f, -0.3);
+        }
+        f.system.finish_viewport(f.layout);
+        // The second shrink already fills a 1% shortfall proportionally.
+        assert_eq!(f.frame(1).size.width + f.frame(2).size.width, 750.);
+        assert_eq!(f.frame(3).size.width, 250.);
+        assert_eq!(f.frame(3).max().x, 1000.);
+    }
+
+    #[test]
+    fn deficit_respects_peer_limits_and_returns_unfillable_space_to_selection() {
+        let mut widths = [0.25, 0.25, 0.25];
+        fill_width_deficit(&mut widths, &[0.9, 0.25, 0.4], 0);
+        assert!((widths[0] - 0.35).abs() < 1e-9);
+        assert_eq!(widths[1..], [0.25, 0.4]);
+    }
+
+    #[test]
     fn adaptive_pair_resizes_both_columns_and_restores_focus() {
         let mut f = resize_fixture(2, 1000.);
         f.select(2);
@@ -2880,10 +2914,10 @@ pub(crate) mod tests {
         assert_eq!(f.frame(1).size.width, 550.);
         assert_eq!(f.frame(2).size.width, 450.);
         adjust(&mut f, 0.05);
-        for expected in [750., 250., 500., 750.] {
+        for (expected, peer) in [(750., 550.), (250., 750.), (500., 750.), (750., 750.)] {
             assert!(f.system.switch_preset_column_width(f.layout, false));
             assert_eq!(f.frame(2).size.width, expected);
-            assert_eq!(f.frame(1).size.width, 1000. - expected);
+            assert_eq!(f.frame(1).size.width, peer);
         }
         f.system.edit(f.layout, LayoutEdit::Rebalance).discard();
         assert_eq!(f.frame(2).size.width, 500.);
@@ -2897,7 +2931,7 @@ pub(crate) mod tests {
         for expected in [1500., 2250., 750.] {
             assert!(f.system.switch_preset_column_width(f.layout, false));
             assert_eq!(f.frame(2).size.width, expected);
-            assert_eq!(f.frame(1).size.width, ((3000. - expected) / 2.).max(750.));
+            assert_eq!(f.frame(1).size.width, if expected == 750. { 1125. } else { 1000. });
         }
         assert!(f.system.switch_preset_column_width(f.layout, true));
         adjust(&mut f, -0.05);
@@ -2923,7 +2957,7 @@ pub(crate) mod tests {
         adjust(&mut f, 0.05);
         assert_eq!(f.frame(2).size.width, 550.);
         assert_eq!(f.frame(3).size.width, 550.);
-        assert_eq!(f.frame(1).size.width, 450.);
+        assert_eq!(f.frame(1).size.width, 500.);
     }
 
     #[test]
@@ -2932,8 +2966,8 @@ pub(crate) mod tests {
         assert!(f.system.set_window_participation(wid(2), false));
         f.prepare();
         adjust(&mut f, 0.8);
-        assert_eq!(f.frame(1).size.width, 750.);
-        assert_eq!(f.frame(3).size.width, 250.);
+        assert_eq!(f.frame(1).size.width, 900.);
+        assert_eq!(f.frame(3).size.width, 500.);
         assert!(f.system.set_window_participation(wid(2), true));
         assert_eq!(f.frame(1).size.width, 490.);
     }
