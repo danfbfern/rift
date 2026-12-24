@@ -153,12 +153,17 @@ The permission test uses the app in the selected Cargo target directory under la
 2. Implemented. Adapt scrolling column widths per display. Preserve manual widths, groups, focus and a 2% overflow preview.
 3. Implemented. Opt-in Accordion supports edge focus and both orientations.
 4. Implemented. Batch resizing and balancing in one layout update. Adaptive Scrolling now resizes columns independently and fills any shortfall.
-5. Check accordion previews with mixed corner radii. Keep immediate neighbours visible and test insetting only fully covered windows. Measure the extra resizing before adopting it.
-6. Moving a tiled window into a fullscreen workspace restores tiling. Keep floating panels exempt. Test both follow modes and monitor disconnects with the workspace hidden or visible. Scrolling pans can animate independently when general animation is off.
+5. Explore accordion inside scrolling columns.
+6. Test fullscreen focus behaviour.
+7. Keep menu bar exceptions narrow. Gitify is the known case.
+
+### Fullscreen and visual regression checklist
+
+- Check accordion previews with mixed corner radii. Keep immediate neighbours visible and test insetting only fully covered windows. Measure the extra resizing before adopting it.
+- Moving a tiled window into a fullscreen workspace restores tiling. Keep floating panels exempt. Test both follow modes and monitor disconnects with the workspace hidden or visible. Scrolling pans can animate independently when general animation is off.
    - Track the remaining edge-to-edge fullscreen bug on ultrawide displays. Exiting can leave the window at full height. Use `toggle_fullscreen_within_gaps` for consistent outer gaps.
    - Check restore after multiple native Spaces. Empty duplicate sets can become visible in the global catalog after relaunch.
    - Benchmark opening, focus, reorder and fullscreen separately. Check rendered frames and interruptions as well as time to final geometry.
-7. Keep menu bar exceptions narrow. Gitify is the known case.
 
 ### Adaptive Scrolling and manual resizing
 
