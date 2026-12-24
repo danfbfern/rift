@@ -16540,3 +16540,22 @@ fn builtin_gap_alias_preserves_explicit_display_rules() {
     assert!(!Reactor::resolve_builtin_gaps(config, &screens));
     assert_eq!(config.settings.layout.gaps.per_display[&screens[0].display_uuid].outer, None);
 }
+
+#[test]
+fn next_workspace_display_wraps_and_skips_unavailable_targets() {
+    let (_, mut reactor, a, b) = two_displays(shared_settings());
+    assert_eq!(reactor.next_workspace_display(a).unwrap().space, Some(b));
+    assert_eq!(reactor.next_workspace_display(b).unwrap().space, Some(a));
+    let active = reactor.test_workspace_ids(a)[0];
+    reactor.handle_event(Event::Command(Command::Reactor(
+        ReactorCommand::MoveWorkspaceToDisplay {
+            selector: DisplaySelector::Uuid("next".into()),
+            wrap_around: false,
+        },
+    )));
+    assert_eq!(reactor.layout_manager.layout_engine.workspaces()[active].space, b);
+    reactor.space_state.screens[1].space = None;
+    assert!(reactor.next_workspace_display(a).is_none());
+    reactor.space_state.screens.truncate(1);
+    assert!(reactor.next_workspace_display(a).is_none());
+}

@@ -2710,7 +2710,9 @@ impl Reactor {
                     .screen_by_space(source_space)
                     .map(|screen| screen.frame.mid())
                     .or_else(|| self.current_screen_center());
-                let target_screen = if wrap_around {
+                let target_screen = if matches!(&selector, DisplaySelector::Uuid(key) if key == "next") {
+                    self.next_workspace_display(source_space)
+                } else if wrap_around {
                     self.screen_for_selector_wrapping(&selector, origin)
                 } else {
                     self.screen_for_selector(&selector, origin)
@@ -6303,6 +6305,17 @@ impl Reactor {
         }
 
         best.map(|(_, _, screen)| screen)
+    }
+
+    // Follow query_displays order, including vertically arranged screens.
+    // Reuse the normal transfer path so placement and focus commit together.
+    fn next_workspace_display(&self, source: SpaceId) -> Option<&ScreenInfo> {
+        let screens = &self.space_state.screens;
+        let index = screens.iter().position(|s| s.space == Some(source))?;
+        screens[index + 1..].iter().chain(&screens[..index]).find(|s| {
+            !s.display_uuid.is_empty()
+                && s.space.is_some_and(|space| space != source && self.is_space_active(space))
+        })
     }
 
     fn screen_for_selector(
