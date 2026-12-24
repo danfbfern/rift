@@ -71,11 +71,12 @@ def measure(manager, args):
     if opts.native and (opts.stock or manager != 'lab'):
         parser.error('--native requires Lab without --stock')
     if opts.stock and manager != 'brew':
-        raise RuntimeError('Use --stock only on Homebrew with companion startup disabled')
-    helper = shutil.which('rift-cli' if opts.stock or opts.native else 'riftx')
+        raise RuntimeError('Use --stock only on Homebrew')
+    opts.native = manager == 'lab'
+    helper = shutil.which('rift-cli')
     if not helper:
         raise RuntimeError('Missing transfer command on PATH')
-    if opts.stock and cli('execute','config','get')['settings']['layout']['scrolling'].get('per_display'):
+    if manager == 'brew' and cli('execute','config','get')['settings']['layout']['scrolling'].get('per_display'):
         raise RuntimeError('Stock session has per-display overrides')
     binary = Path('target/MacColumn')
     binary.parent.mkdir(exist_ok=True)
@@ -90,10 +91,8 @@ def measure(manager, args):
     def move(source):
         if opts.native:
             return [helper, 'execute', 'display', 'move-workspace', '--uuid', 'next']
-        if opts.stock:
-            target = next(uuid for uuid in screens if uuid != source)
-            return [helper, 'execute', 'display', 'move-workspace', '--uuid', target]
-        return [helper, 'move']
+        target = next(uuid for uuid in screens if uuid != source)
+        return [helper, 'execute', 'display', 'move-workspace', '--uuid', target]
 
     start = workspaces()
     original = next((w for w in start if w['name'] == opts.workspace), None)

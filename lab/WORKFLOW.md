@@ -1,11 +1,15 @@
 # Fork workflow
 
-Keep `main` aligned with upstream. Daily builds use `lab`. Push topic branches to the fork and open PRs against **danfbfern/rift → lab**. The owner reviews and squash merges. Keep unrelated changes separate. For dotfiles, push cohesive commits directly to main.
+Keep `main` aligned with upstream. The default branch is `lab`, used for daily builds. Push topic branches to the fork and open PRs against **danfbfern/rift → lab**. The owner reviews and squash merges. Keep unrelated changes separate. For dotfiles, push cohesive commits directly to main.
 
 - General fixes start from a clean upstream snapshot. Cherry-pick into a Lab integration branch. Keep personal settings in dotfiles and tools in `lab/`.
 - Follow the owning subsystem’s conventions. Preserve defaults, reproduce regressions first and test both paths. Include benchmark evidence and rollback steps in the PR.
 - Keep this index short. Put durable instructions in the relevant guide, measurements in benchmarks and planned work in the private project.
 - Obtain explicit owner approval before any upstream interaction, including fetching, issues and PRs. Keep fork release workflows disabled.
+
+## Tracking
+
+Keep rough ideas private as project drafts. Use fork issues for approved work and assign Bug, Feature, Task, Chore or Spike. Track priority and status on the private board. Link PRs with `Closes #number`. For stacked changes, verify the base and diff after a squash merge.
 
 ## Updates
 

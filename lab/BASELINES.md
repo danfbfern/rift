@@ -6,7 +6,7 @@ Two complete runs yielded 120 timed transitions per path. Median shortcut-to-foc
 
 ## Transfer baseline
 
-Use two displays of different widths and an empty Scrolling workspace. Leave focus alone during measurement. The test creates three temporary resizable windows and focuses the middle one before each move. It samples WindowServer bounds together for at least 650 ms, reports the last observed geometry change, transient and final overlap, missed samples and focus retention. It closes the test windows and reselects the previous active workspaces. Save stdout outside the repo to compare runs. The small default sample gives a rough median and a p95 equal to the slowest sample. These measurements include the companion and sampling overhead. They do not measure rendered content or physical hotplug.
+Use two displays of different widths and an empty Scrolling workspace. Leave focus alone during measurement. The test creates three temporary resizable windows and focuses the middle one before each move. It samples WindowServer bounds together for at least 650 ms, reports the last observed geometry change, transient and final overlap, missed samples and focus retention. It closes the test windows and reselects the previous active workspaces. Save stdout outside the repo to compare runs. The small default sample gives a rough median and a p95 equal to the slowest sample. Current runs include CLI startup and sampling overhead. The historical results below used the companion. They do not measure rendered content or physical hotplug.
 
 ### First paired 0.9.4 baseline
 

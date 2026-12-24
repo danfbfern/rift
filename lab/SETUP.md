@@ -14,7 +14,7 @@ Run these commands from the checkout. Use macOS with Python 3.9+, Xcode command 
 | `rift-lab benchmark-resize native` | Measure resizing on empty Scrolling workspaces M and 3 |
 | `rift-lab benchmark-stack` | Compare Cascade and Accordion with five temporary windows on empty Scrolling M |
 | `rift-lab benchmark-focus` | Measure native arrow focus with temporary windows on M |
-| `./rift-lab benchmark --pairs 5 --workspace M` | Measure the current manager with riftx |
+| `./rift-lab benchmark --pairs 5 --workspace M` | Measure native transfers with the Homebrew CLI |
 
 Use `rift-lab switch brew` before rebuilding a live Lab manager. Direct selection leaves an already active target in place. Launch the manager through the switcher. Avoid automatic relaunch services. The switcher serializes its commands, checks the signed Lab manager with a short-lived permission probe, saves and exits the old manager, checks for a fresh snapshot, and launches with `--restore`. It keeps a copy under `~/.rift/lab-before-<destination>.ron`. If launch fails with no manager present it tries the prior app. Run `rift-lab version` if interrupted. An unresponsive process requires manual attention. A switch may briefly reveal workspaces while repairing changed display assignments. The switcher reselects the previously active workspaces if the display set is unchanged.
 
