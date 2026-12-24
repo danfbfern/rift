@@ -81,6 +81,10 @@ impl ScrollingDisplayBounds {
         }
     }
 
+    pub(crate) fn moved_onto_screen(self, from: CGRect, to: CGRect) -> bool {
+        self.screen.intersection(&from).area() == 0.0 && self.screen.contains_rect(to)
+    }
+
     pub(crate) fn apply(self, mut frame: CGRect) -> CGRect {
         let left = if self.left {
             self.screen.origin.x
