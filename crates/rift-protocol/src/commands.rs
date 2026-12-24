@@ -186,6 +186,8 @@ pub enum ReactorCommand {
     #[command(label = "Open Settings", order = 47)]
     OpenSettings,
     #[command(skip)]
+    ToggleWorkspaceLayout([LayoutMode; 2]),
+    #[command(skip)]
     BindingMode(String),
     #[command(label = "Print layout tree", order = 48)]
     Debug,

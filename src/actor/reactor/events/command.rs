@@ -462,7 +462,12 @@ impl Reactor {
         selector: DisplaySelector,
         move_mouse: bool,
     ) {
-        let Some(screen) = self.screen_for_selector(&selector, None) else {
+        let target = if matches!(&selector, DisplaySelector::Uuid(key) if key == "next") {
+            self.workspace_command_space().and_then(|space| self.next_workspace_display(space))
+        } else {
+            self.screen_for_selector(&selector, None)
+        };
+        let Some(screen) = target else {
             return;
         };
         let center = screen.frame.mid();
