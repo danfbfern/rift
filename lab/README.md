@@ -149,22 +149,37 @@ The permission test uses the app in the selected Cargo target directory under la
 
 ## Priorities and evidence
 
-1. Compare stock v0.9.2 and v0.9.4 before adding fixes. Measure first reveal of hidden workspaces after display changes. Calculate final geometry before presentation.
-2. Implemented. Adapt scrolling column widths per display. Preserve manual widths, groups, focus and a 2% overflow preview.
-3. Implemented. Opt-in Accordion supports edge focus and both orientations.
-4. Implemented. Batch resizing and balancing in one layout update. Adaptive Scrolling now resizes columns independently and fills any shortfall.
-5. Explore toggling a joined Scrolling column between split rows and Accordion. Preserve column widths, focus and row order. Compare with switching the entire workspace to Stack.
-   Evaluate centering oversized columns on overflow separately, especially when two adjacent 75% columns cannot fit together.
-6. Test fullscreen focus behaviour.
-7. Keep menu bar exceptions narrow. Gitify is the known case.
+P1 covers correctness and the next migration. P2 covers follow-up fixes and cleanup. P3 covers optional experiments. For each change, record the reproduction, expected outcome and evidence in the linked review or issue.
 
-### Fullscreen and visual regression checklist
+### P1 — Restore a single global workspace list
 
-- Check accordion previews with mixed corner radii. Keep immediate neighbours visible and test insetting only fully covered windows. Measure the extra resizing before adopting it.
-- Moving a tiled window into a fullscreen workspace restores tiling. Keep floating panels exempt. Test both follow modes and monitor disconnects with the workspace hidden or visible. Scrolling pans can animate independently when general animation is off.
-   - Track the remaining edge-to-edge fullscreen bug on ultrawide displays. Exiting can leave the window at full height. Use `toggle_fullscreen_within_gaps` for consistent outer gaps.
-   - Check restore after multiple native Spaces. Empty duplicate sets can become visible in the global catalog after relaunch.
-   - Benchmark opening, focus, reorder and fullscreen separately. Check rendered frames and interruptions as well as time to final geometry.
+With several native macOS Spaces, save a session, remove a desktop or change displays, then relaunch with restore. Two unused copies of the nine configured workspaces previously surfaced as 27 entries. The offline replay now returns nine through a second save and restore. Repeat with physical disconnect and reconnect. Verify that custom workspaces, hidden live Spaces, pending windows and disconnected display placements survive.
+
+### P1 — Move workspace transfers into Rift
+
+After restore verification, move a workspace between laptop and ultrawide with two through five columns. Include joined rows, partial previews and fullscreen. Check the first reveal of hidden workspaces after reconnect. Calculate destination geometry before presentation. Compare first movement and settling time against the companion in both directions. Immediately resize or transfer again and check for snap-back, overlaps and lost focus.
+
+### P2 — Restore padding after edge-to-edge fullscreen
+
+Enter and exit fullscreen repeatedly on an ultrawide. The upper and lower gaps can remain missing. Compare against `toggle_fullscreen_within_gaps`, which currently restores consistent gaps. Verify incoming tiled windows exit fullscreen with either follow mode, floating panels stay exempt and unplugging preserves the correct foreground window.
+
+### P2 — Retire remaining companion commands
+
+Move display focus, Scrolling/Stack switching and per-display gaps into Rift. Verify each binding and gap on both screens. Before dropping startup subscriptions, decide whether stock Rift still needs the adaptive sizing fallback.
+
+### P3 — Investigate accordion corners
+
+Focus the last of three windows with different corner radii. A fully covered window can peek through the opposite corner. Try insetting only fully covered windows. Preserve both neighbour previews and skip the change if it introduces visible hitches or a meaningful regression in median or p95 focus latency.
+
+### P3 — Explore smoother motion and centering
+
+Measure rendered frames during opening, focus, reorder and interrupted movement separately. Preserve responsive input and independent scrolling animation. Separately test optional centering with adjacent 75% columns, clamping at the edges to avoid empty space.
+
+### Implemented behaviour to preserve
+
+- Adaptive widths, manual resizing, balancing, presets and a 2% overflow preview.
+- Stack Accordion in both orientations, native joins and splits, and Accordion within a joined column. Preserve row order, widths and focus.
+- Native fullscreen within gaps and tiled arrival handling. Keep menu bar exceptions narrow. Gitify is the known case.
 
 ### Adaptive Scrolling and manual resizing
 
