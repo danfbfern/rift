@@ -49,6 +49,8 @@ struct Column {
     id: ColumnId,
     rows: Vec<Row>,
     active_window: usize,
+    #[serde(default)]
+    accordion_offset: Option<f64>,
     width: ColumnWidth,
 }
 
@@ -549,11 +551,34 @@ impl Geometry {
                 min_width: min.max(fixed),
                 max_width: if flexible { max.max(width) } else { width },
             });
+            // Reuse the stack engine's adjacent previews. Row weights remain
+            // untouched so toggling back restores the original split.
+            let accordion = column.accordion_offset.filter(|_| rows.len() > 1).map(|offset| {
+                let focus = active_rows.clone().position(|row| Some(row.window) == column.selected())
+                    .unwrap_or(0);
+                let required = rows.iter().map(|r| r.min).fold(0., f64::max);
+                super::tiles::stack_layout_result(
+                    CGRect::new(CGPoint::new(x, tiling.origin.y), CGSize::new(width, tiling.size.height)),
+                    rows.len(), offset, false, Default::default(),
+                    super::tiles::StackSlots::Accordion { focus }, required,
+                )
+            });
             let available =
                 (tiling.size.height - gaps.inner.vertical * (rows.len() - 1) as f64).max(0.0);
-            let heights = solve_axis_lengths(rows, available);
+            let heights = if accordion.is_none() {
+                solve_axis_lengths(rows, available)
+            } else {
+                Vec::new()
+            };
             let mut y = tiling.origin.y;
-            for (row, height) in active_rows.zip(heights) {
+            for (index, row) in active_rows.enumerate() {
+                let height = if let Some(stack) = &accordion {
+                    let frame = stack.get_frame_for_index(index);
+                    y = frame.origin.y;
+                    frame.size.height
+                } else {
+                    heights[index]
+                };
                 let wid = row.window;
                 let mut size = CGSize::new(width, height);
                 let c = constraint(&wid);
@@ -888,6 +913,8 @@ struct StoredColumn {
     windows: Vec<WindowId>,
     rows: Vec<Row>,
     active_window: usize,
+    #[serde(default)]
+    accordion_offset: Option<f64>,
     width: ColumnWidth,
     height_weights: Vec<f64>,
     width_offset: f64,
@@ -944,6 +971,7 @@ impl From<StoredLayoutState> for LayoutState {
                 };
                 Some(Column {
                     id: ColumnId(c.id),
+                    accordion_offset: c.accordion_offset.filter(|v| v.is_finite() && *v >= 0.),
                     active_window: c.active_window.min(c.rows.len() - 1),
                     rows: c.rows,
                     width,
@@ -1078,6 +1106,7 @@ impl Arrangement {
             id,
             rows: vec![Row { window: wid, height: weight, split_index: 0 }],
             active_window: 0,
+            accordion_offset: None,
             width,
         });
         self.activate(wid);
@@ -1104,6 +1133,9 @@ impl Arrangement {
             column.active_window -= 1;
         }
         column.active_window = column.active_window.min(column.rows.len().saturating_sub(1));
+        if column.rows.len() == 1 {
+            column.accordion_offset = None;
+        }
         if column.rows.is_empty() {
             self.columns.remove(col);
             if col < self.active_column {
@@ -2507,6 +2539,9 @@ impl LayoutSystem for ScrollingLayoutSystem {
                 let vertical = orientation == ResizeOrientation::Vertical
                     || (orientation == ResizeOrientation::Smart
                         && state.arrangement.columns[col].rows.len() > 1);
+                if vertical && state.arrangement.columns[col].accordion_offset.is_some() {
+                    return EditResult::Unchanged;
+                }
                 if !vertical && state.width_basis.is_some() {
                     return EditResult::from(state.resize_adaptive(
                         &self.settings, &self.inactive, col, WidthRequest::Delta(amount),
@@ -2553,6 +2588,22 @@ impl LayoutSystem for ScrollingLayoutSystem {
 }
 
 impl ScrollingLayoutSystem {
+    pub(in crate::layout_engine) fn toggle_column_accordion(&mut self, layout: LayoutId, offset: f64) -> Option<WindowId> {
+        let (state, col, row) = Self::selected_mut(&mut self.layouts, layout, &self.inactive)?;
+        let column = &state.arrangement.columns[col];
+        if !state.arrangement.fullscreen.is_empty()
+            || column.windows().filter(|w| !self.inactive.contains(*w)).count() < 2
+        {
+            return None;
+        }
+        let selected = column.rows[row].window;
+        state.mutate(&self.settings, &self.inactive, |state| {
+            let mode = &mut state.arrangement.columns[col].accordion_offset;
+            *mode = mode.is_none().then_some(offset.max(0.));
+        });
+        Some(selected)
+    }
+
     fn visible_windows_under_selection(&self, layout: LayoutId) -> Vec<WindowId> {
         self.layouts
             .get(layout)
@@ -2585,6 +2636,9 @@ impl ScrollingLayoutSystem {
         }
         if !state.arrangement.activate(wid) {
             return false;
+        }
+        if state.arrangement.columns[state.arrangement.active_column].accordion_offset.is_some() {
+            state.mutate(&self.settings, &self.inactive, |_| {});
         }
         state.camera.restored_view = None;
         state.camera.transient_restore = None;
@@ -2988,6 +3042,27 @@ pub(crate) mod tests {
         fill_width_deficit(&mut widths, &[0.9, 0.25, 0.4], 0);
         assert!((widths[0] - 0.35).abs() < 1e-9);
         assert_eq!(widths[1..], [0.25, 0.4]);
+    }
+
+    #[test]
+    fn accordion_is_local_to_joined_rows_and_round_trips_the_split() {
+        let mut f = adaptive(4);
+        assert!(f.system.toggle_column_accordion(f.layout, 20.).is_none());
+        f.drop(3, 2, WindowDropAction::Stack);
+        f.drop(4, 3, WindowDropAction::Stack);
+        f.select(3);
+        let before = f.frames();
+        assert_eq!(f.system.toggle_column_accordion(f.layout, 20.), Some(wid(3)));
+        assert_eq!(f.frame(1), before.iter().find(|r| r.0 == wid(1)).unwrap().1);
+        assert_eq!(f.frame(3).size.height, 760.);
+        assert_eq!(f.frame(3).min().y, 20.);
+        f.select(4);
+        assert_eq!(f.frame(4).size.height, 780.);
+        assert_eq!(f.frame(2), f.frame(4));
+        assert_eq!(f.frame(3).min().y, 0.);
+        f.system.toggle_column_accordion(f.layout, 20.);
+        assert_eq!(f.frames(), before);
+        assert_eq!(f.selected(), Some(wid(4)));
     }
 
     #[test]
