@@ -148,3 +148,15 @@ Compared 93e8482 and 0e1db83 on the 1800-point built-in screen using temporary w
 | 2 | 9 | 26.7 → 31.2 | 43.5 → 39.5 | 2 → 4 |
 
 All six returns to half showed two 876-point windows and a 36-point preview. With two columns the half preset stayed at 894 points. Both builds retained focus and had zero final overlaps. The sample is small and returning to half now also realigns the viewport. Test the ultrawide physically when connected. Automated layout tests covered 3440 points.
+
+## Display focus and layout toggle
+
+Alternating keyboard shortcuts on the same release build with temporary windows on both displays. Median ms for successful actions, companion → native.
+
+| Action | Samples | Median |
+| --- | --- | --- |
+| Display focus, foreground app change | 20 → 20 | 32.9 → 22.5 |
+| Enter Stack, last geometry change | 12 → 13 | 52.0 → 40.0 |
+| Enter Scrolling, last geometry change | 9 → 13 | 441.4 → 434.9 |
+
+Four companion toggle attempts produced no layout change across four runs, including one after swapping key assignments. Three runs stopped early. No native misses observed. Small samples and different sampling windows (550–800 ms) limit conclusions, especially for Scrolling. Empty-display transfer focus is a separate open investigation.
