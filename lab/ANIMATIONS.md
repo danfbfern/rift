@@ -1,6 +1,6 @@
 # Animation baseline for #21
 
-Keep general animation off and scrolling animation on for now. Enabling general animation added substantial fullscreen motion without improving keyboard response consistently. Reordering already animates in both modes. Its slow final approach is worth testing separately.
+General animation adds fullscreen motion. First response was similar with either setting. Keep scrolling animation enabled for panning and reordering. Scrolling grow and shrink use [immediate placement](../src/actor/reactor/events/command.rs) so adjacent tiles stay aligned.
 
 ## Measurements
 
@@ -27,3 +27,19 @@ During fullscreen exit the capture returned a median of 2 / 56 display samples t
 - For focus, traverse four columns in both directions. Time the target rising to the front, then verify Rift’s focus. Only moves to an offscreen column require a pan.
 - Time from CLI invocation to the first and last observed WindowServer frame changes. The 10 pt column excludes small final adjustments. A filtered display capture sampled the original three windows on the ultrawide. These timings describe geometry, not completion of app redraws or input blocking.
 - The spring duration tunes motion. It does not impose a deadline. See [spring sampling](../src/actor/reactor/animation/transition.rs) and [fullscreen presentation](../src/actor/reactor/managers.rs).
+
+## Shorter profiles with both animation settings enabled
+
+Same build, three rounds per profile in varying order. Times in ms. The 90% mark is when the largest remaining coordinate or size error stays within 10% of its initial value.
+
+| Profile | Fullscreen entry, first / 90% / last | Exit, first / 90% / last | Reorder 90% | Stack focus last |
+| --- | ---: | ---: | ---: | ---: |
+| Spring 180 | 24 / 115 / 331 | 26 / 210 / 844 | 286 | 170 |
+| Spring 120 | 24 / 110 / 258 | 28 / 206 / 846 | 278 | 132 |
+| Spring 90 | 28 / 94 / 235 | 23 / 170 / 800 | 276 | 108 |
+| Ease-out cubic 150 | 28 / 120 / 260 | 27 / 181 / 806 | 282 | 149 |
+| Ease-out cubic 120 | 31 / 90 / 221 | 31 / 183 / 819 | 291 | 118 |
+
+Medians include six reorders and two stack focus changes per profile. Scrolling has a [separate horizontal spring](../src/actor/reactor/animation/viewport.rs). All 15 fullscreen reversals issued after about 90 ms returned to their starting frames. In one Spring 120 trial the width returned only after about 899 ms.
+
+On two-window transfers back to the ultrawide, unequal tile heights appeared briefly in 3/8 runs with general animation on and 0/8 off. All reached the target geometry within 36 ms of the first short sample. Earlier three-window trials showed transient unequal heights with both settings. No persistent mismatch was reproduced.
