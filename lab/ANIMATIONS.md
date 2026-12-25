@@ -48,4 +48,19 @@ On two-window transfers back to the ultrawide, unequal tile heights appeared bri
 
 Captured three AppKit windows at 30% resolution. Across eight entries per profile, the middle window first moved at 41 ms with Spring 90 and 43 ms with ease-out cubic 150. It reached 90% at 93 vs 127 ms. Cubic had a smaller largest step (40% vs 51% of net edge travel). Both exits reached 90% around 284 ms.
 
-A local 75 ms cubic resize prototype failed to keep neighbours together. Across 36 single resizes per build, median first movement stayed around 35 ms, but the last geometry change rose from 29 to 547 ms and Rift CPU time from 1.8 to 19.2 ms. Keep direct resize. Any retry should coordinate size and position in the scrolling viewport itself.
+A local 75 ms cubic resize prototype failed to keep neighbours together. Across 36 single resizes per build, median first movement stayed around 35 ms, but the last geometry change rose from 29 to 547 ms and Rift CPU time from 1.8 to 19.2 ms.
+
+## Resize decision
+
+Use 150 ms ease-out cubic for general animation and keep direct grow/shrink. On the ultrawide, sharing a 75 ms viewport clock cut median settling to 63 ms, but exposed gaps in 11/24 single resizes versus 5/24 with direct resize.
+
+On the MacBook, we also tried sending the covering window first. Each run used three AppKit windows, 15 grows, 15 shrinks and 15 reversals after 45 ms. Times are medians for single resizes. A gap means more than three background pixels between tiles in a half-scale capture.
+
+| MacBook run | First visible change | Last geometry change | Rift CPU | Gaps, single | Gaps, reversal |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct, initial | 41 ms | 28 ms | 1.4 ms | 5/30 | 0/15 |
+| Shared viewport | 52 ms | 40 ms | 5.3 ms | 7/30 | 2/15 |
+| Ordered viewport | 53 ms | 50 ms | 6.7 ms | 5/30 | 5/15 |
+| Direct, repeat | 52 ms | 32 ms | 2.2 ms | 4/30 | 2/15 |
+
+The first two runs overlapped compilation. All 60 reversals restored the starting frames. Ordering showed no consistent gap reduction and used more CPU. The resize prototypes remain local.
