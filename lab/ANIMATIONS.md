@@ -43,3 +43,9 @@ Same build, three rounds per profile in varying order. Times in ms. The 90% mark
 Medians include six reorders and two stack focus changes per profile. Scrolling has a [separate horizontal spring](../src/actor/reactor/animation/viewport.rs). All 15 fullscreen reversals issued after about 90 ms returned to their starting frames. In one Spring 120 trial the width returned only after about 899 ms.
 
 On two-window transfers back to the ultrawide, unequal tile heights appeared briefly in 3/8 runs with general animation on and 0/8 off. All reached the target geometry within 36 ms of the first short sample. Earlier three-window trials showed transient unequal heights with both settings. No persistent mismatch was reproduced.
+
+## Visible motion on the ultrawide
+
+Captured three AppKit windows at 30% resolution. Across eight entries per profile, the middle window first moved at 41 ms with Spring 90 and 43 ms with ease-out cubic 150. It reached 90% at 93 vs 127 ms. Cubic had a smaller largest step (40% vs 51% of net edge travel). Both exits reached 90% around 284 ms.
+
+A local 75 ms cubic resize prototype failed to keep neighbours together. Across 36 single resizes per build, median first movement stayed around 35 ms, but the last geometry change rose from 29 to 547 ms and Rift CPU time from 1.8 to 19.2 ms. Keep direct resize. Any retry should coordinate size and position in the scrolling viewport itself.
