@@ -2,6 +2,8 @@
 
 Build IDs below refer to the original measured binaries before history consolidation.
 
+See the [animation comparison](ANIMATIONS.md) for action timings with general animation off and on.
+
 ## Native display transfers
 
 On 6bf0614, temporary shortcuts alternated between the companion and native next-display command. Three test windows, middle focused, 10 transfers per cell. WindowServer geometry sampled roughly every 4 ms for 650 ms. Times in ms, companion → native.
