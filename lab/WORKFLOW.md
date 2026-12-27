@@ -1,6 +1,6 @@
 # Fork workflow
 
-Keep `main` aligned with upstream. The default branch is `lab`, used for daily builds. Push topic branches to the fork and open PRs against **danfbfern/rift → lab**. The owner reviews and squash merges. Keep unrelated changes separate. For dotfiles, push cohesive commits directly to main.
+Keep `main` aligned with upstream. The default branch is `lab`, used for daily builds. Push topic branches to the fork and open PRs against **danfbfern/rift → lab**. The owner reviews and squash merges. Keep unrelated changes separate.
 
 - General fixes start from a clean upstream snapshot. Cherry-pick into a Lab integration branch. Keep personal settings in dotfiles and tools in `lab/`.
 - Follow the owning subsystem’s conventions. Preserve defaults, reproduce regressions first and test both paths. Include benchmark evidence and rollback steps in the PR.
@@ -10,6 +10,12 @@ Keep `main` aligned with upstream. The default branch is `lab`, used for daily b
 ## Tracking
 
 Keep rough ideas private as project drafts. Use fork issues for approved work and assign Bug, Feature, Task, Chore or Spike. Track priority and status on the private board. Link PRs with `Closes #number`. For stacked changes, verify the base and diff after a squash merge.
+
+## Review and maintenance
+
+- Start approved work in an isolated worktree. Open a draft PR after the first meaningful commit. Keep the issue and PR In Progress during iteration.
+- Use the repository templates. Include verification and rollback before marking ready. Move both cards to In Review. Return to In Progress if changes are needed.
+- After owner merge, verify the local base before any cleanup. Preview retirement of the exact managed topic after at least 24 hours. Never force-remove. Preserve permanent, unmanaged, dirty, locked, active and uncertain trees, including ignored files and unmerged commits. Keep audit findings local.
 
 ## Branches and squash titles
 
