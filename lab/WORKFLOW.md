@@ -11,12 +11,6 @@ Keep `main` aligned with upstream. The default branch is `lab`, used for daily b
 
 Keep rough ideas private as project drafts. Use fork issues for approved work and assign Bug, Feature, Task, Chore or Spike. Track priority and status on the private board. Link PRs with `Closes #number`. For stacked changes, verify the base and diff after a squash merge.
 
-## Review and maintenance
-
-- Start approved work in an isolated worktree. Open a draft PR after the first meaningful commit. Keep the issue and PR In Progress during iteration.
-- Use the repository templates. Include verification and rollback before marking ready. Move both cards to In Review. Return to In Progress if changes are needed.
-- After owner merge, verify the local base before any cleanup. Preview retirement of the exact managed topic after at least 24 hours. Never force-remove. Preserve permanent, unmanaged, dirty, locked, active and uncertain trees, including ignored files and unmerged commits. Keep audit findings local.
-
 ## Branches and squash titles
 
 Use the issue type for the prefix. Bug maps to `fix`, Feature to `feat`, Task to `task`, Chore to `chore` and Spike to `spike`.

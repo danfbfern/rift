@@ -1,1 +1,0 @@
-Read lab/WORKFLOW.md before implementation. This checkout targets the fork's lab branch. Never interact with upstream without separate owner approval. Follow the repository issue and PR templates. The owner squash-merges.
