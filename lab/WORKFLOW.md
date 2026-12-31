@@ -1,10 +1,11 @@
 # Fork workflow
 
-Keep `main` aligned with upstream. The default branch is `lab`, used for daily builds. Push topic branches to the fork and open PRs against **danfbfern/rift → lab**. The owner reviews and squash merges. Keep unrelated changes separate.
+Keep `main` aligned with upstream. The default branch is `lab`, used for daily builds. Push topic branches to the fork and open PRs against **danfbfern/rift → lab**.
+
+For tracking, branches, PRs and squash titles, follow [Stridev’s shared workflow](https://github.com/danfbfern/stridev/blob/main/CONTRIBUTING.md#shared-workflow) or the same section in the owner’s local Stridev checkout. The fork restrictions below take precedence.
 
 - General fixes start from a clean upstream snapshot. Cherry-pick into a Lab integration branch. Keep personal settings in dotfiles and tools in `lab/`.
-- Follow the owning subsystem’s conventions. Preserve defaults, reproduce regressions first and test both paths. Include benchmark evidence and rollback steps in the PR.
-- Keep this index short. Put durable instructions in the relevant guide, measurements in benchmarks and planned work in the private project.
+- Include benchmark evidence and rollback steps in the PR.
 - Obtain explicit owner approval before any upstream interaction, including fetching, issues and PRs. Keep fork release workflows disabled.
 
 ## Local checks
@@ -21,14 +22,6 @@ Run `make` from the repository root to list targets. On macOS, install the Xcode
 | `make format` | Rewrite workspace formatting. Review the diff before staging. |
 
 Use `rustup component add clippy --toolchain stable` and `rustup toolchain install nightly --profile minimal --component rustfmt` if needed. Nightly formatting stays separate from the stable checks. Use `./rift-lab validate` explicitly to check a local configuration.
-
-## Tracking
-
-Keep rough ideas private as project drafts. Use fork issues for approved work and assign Bug, Feature, Task, Chore or Spike. Track priority and status on the private board. Link PRs with `Closes #number`. For stacked changes, verify the base and diff after a squash merge.
-
-## Branches and squash titles
-
-For the owner’s fork workflow, use [Stridev’s branches and squash titles](https://github.com/danfbfern/stridev/blob/main/CONTRIBUTING.md#branches-and-squash-titles) when naming a branch, creating or renaming a PR, and preparing the squash title. The same section is available in the owner’s local Stridev checkout under `CONTRIBUTING.md`. These rules apply to fork PRs targeting `lab`.
 
 ## Updates
 
